@@ -67,6 +67,8 @@ enum LyricsSearch {
 
 /// Names the song that is playing and says how far into it the music is, using Apple's ShazamKit.
 /// The phone sends Apple a fingerprint of what it hears, not the sound itself.
+/// Needs the ShazamKit app service switched on for the app's identifier in the Apple developer account;
+/// without it every match fails with a "missing entitlements" error.
 @MainActor
 final class SongEar {
     struct Heard {
