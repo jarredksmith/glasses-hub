@@ -84,6 +84,7 @@ struct ProgramSettings: View {
             case .chords, .drums: MusicSettings(program: program)
             case .stocks: StockSettings()
             case .movie: MovieSettings()
+            case .lyrics: LyricsSettings()
             }
         }
         .navigationTitle(program.title)

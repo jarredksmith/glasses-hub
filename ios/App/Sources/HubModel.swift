@@ -8,7 +8,7 @@ enum Program: String, CaseIterable, Identifiable {
     case dashboard, scores, news, mail, agenda, weather, trivia, facts, timer, reader, message
     case speed, metronome, tuner, picker, live, translate, feeds
     case word, blackjack, twenty, planes, tour
-    case chords, drums, stocks, movie
+    case chords, drums, stocks, movie, lyrics
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -25,6 +25,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .chords: return "Guitar chords"; case .drums: return "Drum trainer"
         case .stocks: return "Stocks"
         case .movie: return "Movie captions"
+        case .lyrics: return "Lyrics"
         }
     }
     var icon: String {
@@ -42,6 +43,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .chords: return "guitars"; case .drums: return "music.quarternote.3"
         case .stocks: return "chart.line.uptrend.xyaxis"
         case .movie: return "film"
+        case .lyrics: return "music.mic"
         }
     }
     var blurb: String {
@@ -73,6 +75,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .drums: return "Learn a groove a bar at a time; it hears your kit."
         case .stocks: return "The Dow, the S&P 500 and any stocks you follow."
         case .movie: return "A film's real subtitles, kept in step by listening to the dialogue."
+        case .lyrics: return "The words to the song that's playing, line by line as they're sung."
         }
     }
 }
@@ -211,7 +214,7 @@ final class HubModel: ObservableObject {
     var menuGroups: [MenuGroup] {
         [MenuGroup(title: "Info", items: [.scores, .news, .mail, .agenda, .weather, .stocks, .feeds].filter { $0 != .mail || showMail }),
          MenuGroup(title: "Reading", items: [.reader, .speed, .message, .movie, .live, .translate]),
-         MenuGroup(title: "Music", items: [.chords, .drums, .metronome, .tuner]),
+         MenuGroup(title: "Music", items: [.lyrics, .chords, .drums, .metronome, .tuner]),
          MenuGroup(title: "Tools", items: [.timer, .picker]),
          MenuGroup(title: "Nearby", items: [.tour, .planes]),
          MenuGroup(title: "Fun", items: [.word, .twenty, .trivia, .facts])]
@@ -253,6 +256,25 @@ final class HubModel: ObservableObject {
     var movieKey: String { let own = subtitleKey.trimmingCharacters(in: .whitespacesAndNewlines); return own.isEmpty ? SubtitleSearch.builtInKey : own }
     /// Whether the dialogue can be followed by ear: only when the captions are in the language being spoken.
     var movieCanListen: Bool { movieLanguage == movieAudio }
+
+    // MARK: Lyrics
+    struct LyricEntry: Codable, Identifiable, Equatable { var id: String; var title: String; var artist: String }
+    @Published var lyricLibrary: [LyricEntry] { didSet { defaults.set(try? JSONEncoder().encode(lyricLibrary), forKey: "lyricLibrary") } }
+    @Published var lyricCurrent: String { didSet { defaults.set(lyricCurrent, forKey: "lyricCurrent"); loadLyrics() } }
+    @Published var lyricNext: Bool { didSet { defaults.set(lyricNext, forKey: "lyricNext") } }
+    /// Fetch the lyrics for a song the phone hears when they aren't on the phone yet.
+    @Published var lyricFetch: Bool { didSet { defaults.set(lyricFetch, forKey: "lyricFetch") } }
+    @Published private(set) var lyricsOn = false
+    @Published private(set) var lyricNote = ""
+    @Published private(set) var lyrics = LyricsTracker(lines: [])
+    private let songEar = SongEar()
+    /// Songs looked for this session and not found, so they aren't asked for again every few seconds.
+    private var lyricMisses = Set<String>()
+    private var lyricFetching = ""
+    var lyricTitle: String {
+        guard let entry = lyricLibrary.first(where: { $0.id == lyricCurrent }) else { return "" }
+        return entry.artist.isEmpty ? entry.title : entry.title + " - " + entry.artist
+    }
 
     /// What each thing a ring or clicker can send does, by RemoteEvent name. Missing ones use the usual meaning.
     @Published var ringMap: [String: Int] { didSet { defaults.set(ringMap, forKey: "ringMap") } }
@@ -589,6 +611,10 @@ final class HubModel: ObservableObject {
         movieLanguage = d.string(forKey: "movieLanguage") ?? "en"
         movieAudio = d.string(forKey: "movieAudio") ?? "en"
         movieHolds = d.object(forKey: "movieHolds") as? Bool ?? true
+        lyricLibrary = d.data(forKey: "lyricLibrary").flatMap { try? JSONDecoder().decode([LyricEntry].self, from: $0) } ?? []
+        lyricCurrent = d.string(forKey: "lyricCurrent") ?? ""
+        lyricNext = d.object(forKey: "lyricNext") as? Bool ?? true
+        lyricFetch = d.object(forKey: "lyricFetch") as? Bool ?? true
         subtitleKey = Secrets.get("opensubtitles")
         dashStocks = d.bool(forKey: "dashStocks")
         chordSong = d.string(forKey: "chordSong") ?? "grace"
@@ -644,7 +670,9 @@ final class HubModel: ObservableObject {
         mailSignedIn = google.signedIn
         link.translationMode = translationMode
         if let saved = defaults.data(forKey: "drumKit").flatMap({ try? JSONDecoder().decode(DrumKit.self, from: $0) }) { drumKit = saved }
-        loadChords(); loadDrums(); loadMovie()
+        loadChords(); loadDrums(); loadMovie(); loadLyrics()
+        songEar.onHeard = { [weak self] heard in self?.heardSong(heard) }
+        songEar.onProblem = { [weak self] problem in self?.lyricsOn = false; self?.lyricNote = problem; self?.keepAwake.resume() }
         if !apps.contains(program) { program = .dashboard }          // an app that's no longer offered
         ear.onChroma = { [weak self] chroma, level in self?.heard(chroma: chroma, level: level) }
         ear.onHit = { [weak self] hit in self?.heard(hit: hit) }
@@ -811,7 +839,8 @@ final class HubModel: ObservableObject {
         // Speed read moves on by the clock, and is the one app that sends screens faster than once a second.
         listener.tick()
         if movie.state == .running { let was = movie.state; movie.tick(now: now.timeIntervalSinceReferenceDate); if movie.state != was { link.record("Movie captions: the room went quiet, holding.") } }
-        if (program == .live || program == .translate || program == .chords || program == .drums || program == .movie), !menuOpen { link.pace = 0.3 }       // captions should keep up with speech
+        if lyrics.finished(at: now.timeIntervalSinceReferenceDate) { lyrics.reset() }       // the song is over: wait for the next
+        if (program == .live || program == .translate || program == .chords || program == .drums || program == .movie || program == .lyrics), !menuOpen { link.pace = 0.3 }       // captions should keep up with speech
         else if program == .metronome, metroOn, metroVisual, !menuOpen { link.pace = max(0.25, 60.0 / Double(max(1, metroBPM)) * 0.6) }
         else { link.pace = program == .speed && speedPlaying && !menuOpen ? SpeedRead.interval(wpm: speedWPM, chunk: speedSize) : 1.0 }
         if program == .speed, speedPlaying, !menuOpen {
@@ -995,7 +1024,7 @@ final class HubModel: ObservableObject {
             } else if next { stepPlace(1) }
             else if places.indices.contains(placeIndex), !places[placeIndex].summary.isEmpty { tourOpen = true; pageRestart() }
             else { tourDue = .distantPast }
-        case .word, .blackjack, .twenty, .planes, .chords, .drums, .movie:
+        case .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics:
             break                                   // handled in toolInput
         }
     }
@@ -1042,6 +1071,15 @@ final class HubModel: ObservableObject {
             case .previous: movie.shift(-0.5, now: at)
             case .select:
                 if !movieOn, movieCanListen, movie.state == .waiting, !movie.isEmpty { toggleMovie() } else { movie.toggleHold(now: at) }
+            }
+        case .lyrics:
+            let at = Date().timeIntervalSinceReferenceDate
+            switch what {
+            case .next: lyrics.shift(0.5, now: at)
+            case .previous: lyrics.shift(-0.5, now: at)
+            case .select:
+                if !lyricsOn, lyrics.state == .waiting { toggleLyrics() }          // first click: listen for the song
+                else if !lyrics.isEmpty { lyrics.toggleHold(now: at) }
             }
         case .chords:
             switch what {
@@ -1357,6 +1395,107 @@ final class HubModel: ObservableObject {
         keepAwake.resume()
     }
 
+    // MARK: Lyrics
+
+    private func loadLyrics() {
+        let text = lyricCurrent.isEmpty ? "" : (LyricsShelf.read(lyricCurrent + ".lrc") ?? "")
+        lyrics = LyricsTracker(lines: LyricsFile.parse(text).lines)
+    }
+
+    /// Keeps a song's timed lyrics and makes it the one showing. False when the text has no timed lines.
+    @discardableResult
+    func addLyrics(title: String, artist: String, text: String) -> Bool {
+        guard !LyricsFile.parse(text).lines.isEmpty else { return false }
+        // the same song again replaces the copy already kept
+        if let old = lyricLibrary.first(where: { SongName.same($0.title, title) && SongName.key($0.artist) == SongName.key(artist) }) {
+            LyricsShelf.remove(old.id + ".lrc")
+            lyricLibrary.removeAll { $0.id == old.id }
+        }
+        let id = UUID().uuidString
+        guard LyricsShelf.save(text, as: id + ".lrc") else { return false }
+        lyricLibrary.insert(LyricEntry(id: id, title: title, artist: artist), at: 0)
+        for old in lyricLibrary.dropFirst(200) { LyricsShelf.remove(old.id + ".lrc") }       // the shelf holds two hundred
+        lyricLibrary = Array(lyricLibrary.prefix(200))
+        lyricCurrent = id
+        return true
+    }
+
+    func removeLyrics(at offsets: IndexSet) {
+        for index in offsets where lyricLibrary.indices.contains(index) {
+            let entry = lyricLibrary[index]
+            LyricsShelf.remove(entry.id + ".lrc")
+            if entry.id == lyricCurrent { lyricCurrent = "" }
+        }
+        lyricLibrary.remove(atOffsets: offsets)
+    }
+
+    func restartLyrics() { lyrics.reset() }
+    func nudgeLyrics(_ seconds: Double) { lyrics.shift(seconds, now: Date().timeIntervalSinceReferenceDate) }
+    func holdLyrics() { lyrics.toggleHold(now: Date().timeIntervalSinceReferenceDate) }
+
+    func toggleLyrics() {
+        if lyricsOn { stopLyrics(); return }
+        if translateOn { stopTranslate() }
+        if movieOn { stopMovie() }
+        lyricNote = "Starting…"
+        lyricMisses = []
+        Task {
+            if let problem = await songEar.start() { self.lyricNote = problem; return }
+            self.lyricsOn = true
+            self.lyricNote = ""
+        }
+    }
+
+    func stopLyrics() {
+        guard lyricsOn else { return }
+        songEar.stop()
+        lyricsOn = false
+        keepAwake.resume()
+    }
+
+    /// The phone recognised the song that's playing and how far in it is.
+    private func heardSong(_ heard: SongEar.Heard) {
+        guard lyricsOn, !heard.title.isEmpty else { return }
+        func place() -> Double { heard.offset + Date().timeIntervalSince(heard.at) }
+        func follow() {
+            let now = Date().timeIntervalSinceReferenceDate
+            // leave a clock that is already right alone, and a pause the wearer asked for
+            if lyrics.state == .held { return }
+            if lyrics.state == .running, let here = lyrics.position(at: now), abs(here - place()) < 0.4 { return }
+            lyrics.sync(to: place(), now: now)
+            if program == .lyrics, link.isRunning { tick() }
+        }
+        let match = lyricLibrary.first { SongName.same($0.title, heard.title) && (heard.artist.isEmpty || $0.artist.isEmpty || SongName.same($0.artist, heard.artist)) }
+            ?? lyricLibrary.first { SongName.same($0.title, heard.title) }
+        if let match {
+            if match.id != lyricCurrent { lyricCurrent = match.id; link.record("Lyrics: now playing \(heard.title).") }
+            lyricNote = ""
+            follow()
+            return
+        }
+        let name = heard.artist.isEmpty ? heard.title : "\(heard.title) by \(heard.artist)"
+        let key = SongName.key(heard.title) + "/" + SongName.key(heard.artist)
+        guard lyricFetch else { lyricCurrent = ""; lyricNote = "Heard \(name). Its lyrics aren't on this iPhone."; return }
+        if lyricMisses.contains(key) || lyricFetching == key { return }
+        lyricFetching = key
+        lyricCurrent = ""
+        lyricNote = "Heard \(name). Finding the words…"
+        Task {
+            defer { if self.lyricFetching == key { self.lyricFetching = "" } }
+            do {
+                if let song = try await LyricsSearch.find(title: heard.title, artist: heard.artist),
+                   self.addLyrics(title: heard.title, artist: heard.artist, text: song.synced) {
+                    self.link.record("Lyrics: fetched \(heard.title).")
+                    self.lyricNote = ""
+                    if self.lyricsOn { follow() }
+                } else {
+                    self.lyricMisses.insert(key)
+                    self.lyricNote = "No timed lyrics found for \(name)."
+                }
+            } catch { self.lyricNote = error.localizedDescription }
+        }
+    }
+
     // MARK: Live translate
 
     func toggleTranslate() {
@@ -1587,6 +1726,7 @@ final class HubModel: ObservableObject {
         if (chordOn && program != .chords) || (drumOn && program != .drums) { ear.stop(); chordOn = false; drumOn = false; drumCalibration = nil }
         if translateOn, program != .translate { stopTranslate() }
         if movieOn, program != .movie { stopMovie() }
+        if lyricsOn, program != .lyrics { stopLyrics() }
         speedPlaying = false
     }
 
@@ -1621,7 +1761,7 @@ final class HubModel: ObservableObject {
             if earlierPage { pageStep(-1) }
         case .live:
             if livePage > 0 { livePage -= 1 }
-        case .trivia, .timer, .dashboard, .message, .speed, .metronome, .tuner, .picker, .translate, .feeds, .word, .blackjack, .twenty, .planes, .chords, .drums, .movie:
+        case .trivia, .timer, .dashboard, .message, .speed, .metronome, .tuner, .picker, .translate, .feeds, .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics:
             break
         }
     }
@@ -1833,6 +1973,8 @@ final class HubModel: ObservableObject {
         case .movie:
             let note = movieNote.isEmpty && !movieCanListen ? "Select to start at the first line. Turn the crown to move the captions earlier or later." : movieNote
             return movie.card(title: movieTitle, listening: movieOn, note: note, now: now.timeIntervalSinceReferenceDate, screen: screen)
+        case .lyrics:
+            return lyrics.card(title: lyricTitle, listening: lyricsOn, note: lyricNote, showNext: lyricNext, now: now.timeIntervalSinceReferenceDate, screen: screen)
         case .chords:
             if !musicNote.isEmpty, !chordOn { return Card(["Guitar chords"] + TextLayout.wrap(musicNote, width: screen.columns)) }
             return follower.card(title: chordTitle, listening: chordOn, style: ChordFollower.Style(rawValue: chordShow) ?? .frets, screen: screen)
