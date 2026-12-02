@@ -8,7 +8,7 @@ enum Program: String, CaseIterable, Identifiable {
     case dashboard, scores, news, mail, agenda, weather, trivia, facts, timer, reader, message
     case speed, metronome, tuner, picker, live, translate, feeds
     case word, blackjack, twenty, planes, tour
-    case chords, drums, stocks, movie, lyrics
+    case chords, drums, stocks, movie, lyrics, meeting
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -26,6 +26,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .stocks: return "Stocks"
         case .movie: return "Movie captions"
         case .lyrics: return "Lyrics"
+        case .meeting: return "Meeting assist"
         }
     }
     var icon: String {
@@ -44,6 +45,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .stocks: return "chart.line.uptrend.xyaxis"
         case .movie: return "film"
         case .lyrics: return "music.mic"
+        case .meeting: return "person.2.wave.2"
         }
     }
     var blurb: String {
@@ -76,6 +78,7 @@ enum Program: String, CaseIterable, Identifiable {
         case .stocks: return "The Dow, the S&P 500 and any stocks you follow."
         case .movie: return "A film's real subtitles, kept in step by listening to the dialogue."
         case .lyrics: return "The words to the song that's playing, line by line as they're sung."
+        case .meeting: return "Listens to a meeting and shows an AI's short answers to the questions asked."
         }
     }
 }
@@ -213,7 +216,7 @@ final class HubModel: ObservableObject {
     struct MenuGroup: Identifiable { let title: String; let items: [Program]; var id: String { title } }
     var menuGroups: [MenuGroup] {
         [MenuGroup(title: "Info", items: [.scores, .news, .mail, .agenda, .weather, .stocks, .feeds].filter { $0 != .mail || showMail }),
-         MenuGroup(title: "Reading", items: [.reader, .speed, .message, .movie, .live, .translate]),
+         MenuGroup(title: "Reading", items: [.reader, .speed, .message, .movie, .live, .translate, .meeting]),
          MenuGroup(title: "Music", items: [.lyrics, .chords, .drums, .metronome, .tuner]),
          MenuGroup(title: "Tools", items: [.timer, .picker]),
          MenuGroup(title: "Nearby", items: [.tour, .planes]),
@@ -256,6 +259,30 @@ final class HubModel: ObservableObject {
     var movieKey: String { let own = subtitleKey.trimmingCharacters(in: .whitespacesAndNewlines); return own.isEmpty ? SubtitleSearch.builtInKey : own }
     /// Whether the dialogue can be followed by ear: only when the captions are in the language being spoken.
     var movieCanListen: Bool { movieLanguage == movieAudio }
+
+    // MARK: Meeting assist
+    @Published var meetingPrompt: String { didSet { defaults.set(meetingPrompt, forKey: "meetingPrompt") } }
+    /// Background the wearer gives the AI: who they are, what they sell, the people in the room.
+    @Published var meetingNotes: String { didSet { defaults.set(meetingNotes, forKey: "meetingNotes") } }
+    /// Answer questions as they're heard, without being asked.
+    @Published var meetingAuto: Bool { didSet { defaults.set(meetingAuto, forKey: "meetingAuto") } }
+    @Published var meetingWords: Int { didSet { defaults.set(meetingWords, forKey: "meetingWords") } }
+    @Published var meetingLanguage: String { didSet { defaults.set(meetingLanguage, forKey: "meetingLanguage"); if meetingOn { stopMeeting() } } }
+    /// What does the listening: "device" (the iPhone) or "soniox".
+    @Published var meetingEars: String { didSet { defaults.set(meetingEars, forKey: "meetingEars"); if meetingOn { stopMeeting() } } }
+    /// Whose AI answers: "openai" or "anthropic".
+    @Published var meetingProvider: String { didSet { defaults.set(meetingProvider, forKey: "meetingProvider") } }
+    @Published var openaiKey: String { didSet { Secrets.set("openai", openaiKey.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    @Published var openaiModel: String { didSet { defaults.set(openaiModel, forKey: "openaiModel") } }
+    @Published private(set) var meetingOn = false
+    @Published private(set) var meetingBusy = false
+    @Published private(set) var meetingNote = ""
+    @Published private(set) var meeting = MeetingAssist()
+    private var meetingCloud = CloudCaption()
+    private var meetingSeen = ""
+    private var meetingAskedAt = Date.distantPast
+    private var meetingRun = 0
+    static let openaiDefault = "gpt-6-luna"
 
     // MARK: Lyrics
     struct LyricEntry: Codable, Identifiable, Equatable { var id: String; var title: String; var artist: String }
@@ -615,6 +642,15 @@ final class HubModel: ObservableObject {
         lyricCurrent = d.string(forKey: "lyricCurrent") ?? ""
         lyricNext = d.object(forKey: "lyricNext") as? Bool ?? true
         lyricFetch = d.object(forKey: "lyricFetch") as? Bool ?? true
+        meetingPrompt = d.string(forKey: "meetingPrompt") ?? MeetingAssist.defaultPrompt
+        meetingNotes = d.string(forKey: "meetingNotes") ?? ""
+        meetingAuto = d.object(forKey: "meetingAuto") as? Bool ?? true
+        meetingWords = d.object(forKey: "meetingWords") as? Int ?? 40
+        meetingLanguage = d.string(forKey: "meetingLanguage") ?? "en-US"
+        meetingEars = d.string(forKey: "meetingEars") ?? "device"
+        meetingProvider = d.string(forKey: "meetingProvider") ?? "openai"
+        openaiKey = Secrets.get("openai")
+        openaiModel = d.string(forKey: "openaiModel") ?? HubModel.openaiDefault
         subtitleKey = Secrets.get("opensubtitles")
         dashStocks = d.bool(forKey: "dashStocks")
         chordSong = d.string(forKey: "chordSong") ?? "grace"
@@ -685,6 +721,7 @@ final class HubModel: ObservableObject {
         sound.onPitch = { [weak self] hz in self?.heard(hz) }
         cloudTranslator.onMessage = { [weak self] data in self?.cloudMessage(data) }
         cloudTranslator.onDropped = { [weak self] reason in
+            if let self, self.meetingOn { self.stopMeeting(); self.meetingNote = reason; return }
             guard let self, self.translateOn else { return }
             self.translateOn = false; self.translateNote = reason
         }
@@ -840,7 +877,7 @@ final class HubModel: ObservableObject {
         listener.tick()
         if movie.state == .running { let was = movie.state; movie.tick(now: now.timeIntervalSinceReferenceDate); if movie.state != was { link.record("Movie captions: the room went quiet, holding.") } }
         if lyrics.finished(at: now.timeIntervalSinceReferenceDate) { lyrics.reset() }       // the song is over: wait for the next
-        if (program == .live || program == .translate || program == .chords || program == .drums || program == .movie || program == .lyrics), !menuOpen { link.pace = 0.3 }       // captions should keep up with speech
+        if (program == .live || program == .translate || program == .chords || program == .drums || program == .movie || program == .lyrics || program == .meeting), !menuOpen { link.pace = 0.3 }       // captions should keep up with speech
         else if program == .metronome, metroOn, metroVisual, !menuOpen { link.pace = max(0.25, 60.0 / Double(max(1, metroBPM)) * 0.6) }
         else { link.pace = program == .speed && speedPlaying && !menuOpen ? SpeedRead.interval(wpm: speedWPM, chunk: speedSize) : 1.0 }
         if program == .speed, speedPlaying, !menuOpen {
@@ -1024,7 +1061,7 @@ final class HubModel: ObservableObject {
             } else if next { stepPlace(1) }
             else if places.indices.contains(placeIndex), !places[placeIndex].summary.isEmpty { tourOpen = true; pageRestart() }
             else { tourDue = .distantPast }
-        case .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics:
+        case .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics, .meeting:
             break                                   // handled in toolInput
         }
     }
@@ -1071,6 +1108,12 @@ final class HubModel: ObservableObject {
             case .previous: movie.shift(-0.5, now: at)
             case .select:
                 if !movieOn, movieCanListen, movie.state == .waiting, !movie.isEmpty { toggleMovie() } else { movie.toggleHold(now: at) }
+            }
+        case .meeting:
+            switch what {
+            case .next: meeting.turn(1, screen: screen)
+            case .previous: meeting.turn(-1, screen: screen)
+            case .select: if meetingOn { askMeeting(nil) } else { toggleMeeting() }
             }
         case .lyrics:
             let at = Date().timeIntervalSinceReferenceDate
@@ -1380,6 +1423,7 @@ final class HubModel: ObservableObject {
         guard !movie.isEmpty else { movieNote = "Pick a movie or show first."; return }
         guard movieCanListen else { movieNote = ""; return }
         if translateOn { stopTranslate() }
+        if meetingOn { stopMeeting() }
         movieNote = "Starting…"
         Task {
             if let problem = await listener.start(locale: SubtitleSearch.speech(movieAudio)) { self.movieNote = problem; return }
@@ -1437,6 +1481,7 @@ final class HubModel: ObservableObject {
         if lyricsOn { stopLyrics(); return }
         if translateOn { stopTranslate() }
         if movieOn { stopMovie() }
+        if meetingOn { stopMeeting() }
         lyricNote = "Starting…"
         lyricMisses = []
         Task {
@@ -1496,11 +1541,105 @@ final class HubModel: ObservableObject {
         }
     }
 
+    // MARK: Meeting assist
+
+    func toggleMeeting() {
+        if meetingOn { stopMeeting(); return }
+        if translateOn { stopTranslate() }
+        if movieOn { stopMovie() }
+        if lyricsOn { stopLyrics() }
+        meetingNote = "Starting…"
+        meeting.reset(); meetingCloud = CloudCaption(); meetingSeen = ""
+        let language = TranslateLanguage.named(meetingLanguage)
+        let soniox = meetingEars == "soniox"
+        Task {
+            var problem: String?
+            if soniox {
+                problem = await cloudTranslator.start(key: sonioxKey, from: language.cloud, to: nil, speakers: false)
+            } else if language.cloudOnly {
+                problem = "\(language.name) only works with Soniox. Choose Soniox under \"Listen with\"."
+            } else {
+                listener.punctuate = true
+                problem = await listener.start(locale: meetingLanguage)
+                if problem != nil { listener.punctuate = false }
+            }
+            if let problem { self.meetingNote = problem; return }
+            self.meetingOn = true
+            self.meetingNote = ""
+        }
+    }
+
+    func stopMeeting() {
+        guard meetingOn else { return }
+        listener.stop(); listener.punctuate = false
+        cloudTranslator.stop()
+        meetingOn = false; meetingBusy = false
+        meetingRun += 1                                     // an answer still on its way is dropped
+        keepAwake.resume()
+    }
+
+    /// Clears the answer on show and goes back to listening.
+    func clearMeetingAnswer() { meeting.clearAnswer(); meetingNote = "" }
+
+    private func meetingCloudMessage(_ data: Data) {
+        switch meetingCloud.take(data) {
+        case .failed(let message): stopMeeting(); meetingNote = "Soniox: " + message; return
+        case .finished: stopMeeting(); return
+        case .updated, .none: break
+        }
+        let settled = meetingCloud.settled
+        let added = MeetingAssist.added(old: meetingSeen, new: settled)
+        meetingSeen = settled
+        meeting.partial = meetingCloud.pending.trimmingCharacters(in: .whitespacesAndNewlines)
+        let questions = meeting.stream(added, at: Date().timeIntervalSinceReferenceDate)
+        if meetingAuto, let question = questions.last { askMeeting(question) }
+    }
+
+    /// Puts the recent conversation to the AI. With a question, it was spotted by itself; without, the
+    /// wearer asked for help.
+    func askMeeting(_ question: String?) {
+        let byItself = question != nil
+        if byItself, meetingBusy || Date().timeIntervalSince(meetingAskedAt) < 6 { return }      // not on every sentence
+        let openai = meetingProvider == "openai"
+        let key = (openai ? openaiKey : aiKey).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { meetingNote = "Add your \(openai ? "OpenAI" : "Anthropic") API key in the app, under Apps > Meeting assist."; return }
+        guard meeting.hasHeard else { meetingNote = "Nothing heard yet."; return }
+        let typed = (openai ? openaiModel : aiModel).trimmingCharacters(in: .whitespaces)
+        let model = typed.isEmpty ? (openai ? HubModel.openaiDefault : "claude-haiku-5-5") : typed
+        let system = MeetingAssist.system(prompt: meetingPrompt, notes: meetingNotes, words: meetingWords)
+        let ask = meeting.request(question: question)
+        // An answer being read stays up while a new one is fetched by itself; asking by hand clears it.
+        if !byItself { meeting.clearAnswer() }
+        if meeting.answer.isEmpty { meeting.show("", for: question ?? "") }
+        meetingAskedAt = Date(); meetingBusy = true; meetingNote = ""
+        meetingRun += 1
+        let mine = meetingRun
+        Task {
+            let result = await AIClient.ask(provider: openai ? "openai" : "anthropic", key: key, model: model, system: system,
+                                            messages: [["role": "user", "content": ask]], maxTokens: 300)
+            guard mine == self.meetingRun else { return }                // stopped, or a newer question went out
+            self.meetingBusy = false
+            if let text = result.text {
+                let tidy = MeetingAssist.tidy(text)
+                if tidy.isEmpty || tidy == "-" || tidy == "\u{2014}" {
+                    if !byItself { self.meetingNote = "Nothing to add right now." }
+                } else {
+                    self.meeting.show(text, for: question ?? "")
+                    self.link.record("Meeting assist: answered\(byItself ? " a question it heard" : "").")
+                }
+            } else {
+                self.meetingNote = result.problem ?? "The AI didn't answer."
+            }
+            if self.program == .meeting, self.link.isRunning { self.tick() }
+        }
+    }
+
     // MARK: Live translate
 
     func toggleTranslate() {
         if translateOn { stopTranslate(); return }
         guard translateFrom != translateTo else { translateNote = "Pick two different languages."; return }
+        if meetingOn { stopMeeting() }
         if translateEngine == "soniox" {
             translateNote = "Connecting…"
             cloud = CloudCaption(labelSpeakers: translateSpeakers)
@@ -1543,6 +1682,7 @@ final class HubModel: ObservableObject {
     private func restartTranslate() { stopTranslate(); toggleTranslate() }
 
     private func cloudMessage(_ data: Data) {
+        if meetingOn { meetingCloudMessage(data); return }
         guard translateOn, translateEngine == "soniox" else { return }
         switch cloud.take(data) {
         case .failed(let message):
@@ -1557,6 +1697,7 @@ final class HubModel: ObservableObject {
     }
 
     private func heardPartial(_ text: String) {
+        if meetingOn { meeting.partial = text; return }
         if movieOn {
             if movie.hear(text, at: Date().timeIntervalSinceReferenceDate), program == .movie, link.isRunning { tick() }
             return
@@ -1571,6 +1712,10 @@ final class HubModel: ObservableObject {
     }
 
     private func heardFinal(_ text: String) {
+        if meetingOn {
+            if let question = meeting.hear(text, at: Date().timeIntervalSinceReferenceDate), meetingAuto { askMeeting(question) }
+            return
+        }
         guard translateOn else { return }
         heardNow = ""; partialJob = nil
         jobCounter += 1
@@ -1730,6 +1875,7 @@ final class HubModel: ObservableObject {
         if translateOn, program != .translate { stopTranslate() }
         if movieOn, program != .movie { stopMovie() }
         if lyricsOn, program != .lyrics { stopLyrics() }
+        if meetingOn, program != .meeting { stopMeeting() }
         speedPlaying = false
     }
 
@@ -1764,7 +1910,7 @@ final class HubModel: ObservableObject {
             if earlierPage { pageStep(-1) }
         case .live:
             if livePage > 0 { livePage -= 1 }
-        case .trivia, .timer, .dashboard, .message, .speed, .metronome, .tuner, .picker, .translate, .feeds, .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics:
+        case .trivia, .timer, .dashboard, .message, .speed, .metronome, .tuner, .picker, .translate, .feeds, .word, .blackjack, .twenty, .planes, .chords, .drums, .movie, .lyrics, .meeting:
             break
         }
     }
@@ -1976,6 +2122,8 @@ final class HubModel: ObservableObject {
         case .movie:
             let note = movieNote.isEmpty && !movieCanListen ? "Select to start at the first line. Turn the crown to move the captions earlier or later." : movieNote
             return movie.card(title: movieTitle, listening: movieOn, note: note, now: now.timeIntervalSinceReferenceDate, screen: screen)
+        case .meeting:
+            return meeting.card(listening: meetingOn, thinking: meetingBusy && meeting.answer.isEmpty, note: meetingNote, screen: screen)
         case .lyrics:
             return lyrics.card(title: lyricTitle, listening: lyricsOn, note: lyricNote, showNext: lyricNext, now: now.timeIntervalSinceReferenceDate, screen: screen)
         case .chords:

@@ -17,6 +17,8 @@ final class SpeechListener {
     private var changedAt = Date()
     private var restartAt: Date?
     private(set) var running = false
+    /// Ask for commas, full stops and question marks in what comes back.
+    var punctuate = false
 
     /// The phrase so far, as it grows.
     var onPartial: ((String) -> Void)?
@@ -89,6 +91,7 @@ final class SpeechListener {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        if punctuate { request.addsPunctuation = true }
         box.set(request)
         text = ""; changedAt = Date()
         task = SpeechListener.recognise(recognizer, request) { [weak self] heard, finished, failed in

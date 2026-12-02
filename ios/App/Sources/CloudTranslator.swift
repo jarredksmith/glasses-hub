@@ -16,11 +16,11 @@ final class CloudTranslator {
     /// The stream ended without being asked to, with the reason.
     var onDropped: ((String) -> Void)?
 
-    /// Starts listening and translating. Returns what went wrong, or nil.
-    func start(key: String, from: String, to: String, speakers: Bool) async -> String? {
+    /// Starts listening, and translating when a language to translate into is given. Returns what went wrong, or nil.
+    func start(key: String, from: String, to: String?, speakers: Bool) async -> String? {
         stop()
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "Add your Soniox API key in the app, under Apps > Live translate." }
+        guard !trimmed.isEmpty else { return "Add your Soniox API key in the app." }
         let micAllowed = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             AVAudioApplication.requestRecordPermission { done.resume(returning: $0) }
         }
@@ -30,11 +30,11 @@ final class CloudTranslator {
         request.setValue("Bearer \(trimmed)", forHTTPHeaderField: "Authorization")
         let task = URLSession.shared.webSocketTask(with: request)
         task.resume()
-        let config: [String: Any] = [
+        var config: [String: Any] = [
             "model": "stt-rt-v6", "audio_format": "s16le", "num_channels": 1, "sample_rate": 16000,
             "language_hints": [from], "enable_endpoint_detection": true, "enable_speaker_diarization": speakers,
-            "translation": ["type": "one_way", "target_language": to],
         ]
+        if let to { config["translation"] = ["type": "one_way", "target_language": to] }
         guard let body = try? JSONSerialization.data(withJSONObject: config), let text = String(data: body, encoding: .utf8) else { return "Couldn't build the request." }
         do { try await task.send(.string(text)) }
         catch { task.cancel(with: .goingAway, reason: nil); return "Couldn't reach Soniox. Check your connection and your API key." }

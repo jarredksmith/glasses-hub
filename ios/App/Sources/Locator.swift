@@ -56,14 +56,15 @@ final class Locator: NSObject, CLLocationManagerDelegate {
 
 /// Asks the AI for its next line in a game.
 enum AIClient {
-    static func ask(key: String, model: String, system: String, messages: [[String: String]]) async -> (text: String?, problem: String?) {
+    static func ask(provider: String = "anthropic", key: String, model: String, system: String, messages: [[String: String]], maxTokens: Int = 120) async -> (text: String?, problem: String?) {
+        if provider == "openai" { return await askOpenAI(key: key, model: model, system: system, messages: messages, maxTokens: maxTokens) }
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return (nil, "Bad address.") }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        let body: [String: Any] = ["model": model, "max_tokens": 120, "system": system, "messages": messages]
+        let body: [String: Any] = ["model": model, "max_tokens": maxTokens, "system": system, "messages": messages]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -77,6 +78,37 @@ enum AIClient {
             }
             let blocks = json?["content"] as? [[String: Any]] ?? []
             let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: " ")
+            return text.isEmpty ? (nil, "The AI sent nothing back.") : (text, nil)
+        } catch {
+            return (nil, "Couldn't reach the AI. Check your connection.")
+        }
+    }
+
+    /// The same question put to OpenAI's chat API.
+    private static func askOpenAI(key: String, model: String, system: String, messages: [[String: String]], maxTokens: Int) async -> (text: String?, problem: String?) {
+        guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else { return (nil, "Bad address.") }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // These models think before they answer and the thinking counts against the limit, so it is set well
+        // above the length of the reply; the instructions keep the reply itself short.
+        let body: [String: Any] = ["model": model, "max_completion_tokens": max(maxTokens, 1500),
+                                   "messages": [["role": "system", "content": system]] + messages]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 200
+            guard (200..<300).contains(code) else {
+                if code == 401 { return (nil, "The OpenAI key was refused. Check it in the app.") }
+                if code == 429 { return (nil, "OpenAI says the account is out of credit or over its limit.") }
+                let message = (json?["error"] as? [String: Any])?["message"] as? String
+                if code == 404 { return (nil, message.map { "OpenAI: " + $0 } ?? "The AI model name wasn't recognised. Check it in the app.") }
+                return (nil, message.map { "OpenAI: " + $0 } ?? "OpenAI answered \(code).")
+            }
+            let choice = (json?["choices"] as? [[String: Any]])?.first
+            let text = ((choice?["message"] as? [String: Any])?["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? (nil, "The AI sent nothing back.") : (text, nil)
         } catch {
             return (nil, "Couldn't reach the AI. Check your connection.")

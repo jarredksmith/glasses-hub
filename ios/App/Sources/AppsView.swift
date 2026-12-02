@@ -85,6 +85,7 @@ struct ProgramSettings: View {
             case .stocks: StockSettings()
             case .movie: MovieSettings()
             case .lyrics: LyricsSettings()
+            case .meeting: MeetingSettings()
             }
         }
         .navigationTitle(program.title)
