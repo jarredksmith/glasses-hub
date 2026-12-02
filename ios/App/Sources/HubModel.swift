@@ -1514,6 +1514,9 @@ final class HubModel: ObservableObject {
             }
             return
         }
+        if let only = [translateFrom, translateTo].map({ TranslateLanguage.named($0) }).first(where: { $0.cloudOnly }) {
+            translateNote = "\(only.name) only works with Soniox. Choose Soniox under \"Translate with\"."; return
+        }
         guard #available(iOS 18.0, *) else { translateNote = "Translating on the iPhone needs iOS 18 or later."; return }
         translateNote = "Starting…"
         finishedPhrases.removeAll(); phraseNow = ""; heardNow = ""; finalJobs.removeAll(); partialJob = nil

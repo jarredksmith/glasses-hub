@@ -383,8 +383,8 @@ struct ProgramSettings: View {
 
     @ViewBuilder private var liveTranslate: some View {
         Section {
-            Picker("They speak", selection: $model.translateFrom) { ForEach(TranslateLanguage.all) { Text($0.name).tag($0.speech) } }
-            Picker("Show me", selection: $model.translateTo) { ForEach(TranslateLanguage.all) { Text($0.name).tag($0.speech) } }
+            Picker("They speak", selection: $model.translateFrom) { ForEach(TranslateLanguage.all) { Text($0.label).tag($0.speech) } }
+            Picker("Show me", selection: $model.translateTo) { ForEach(TranslateLanguage.all) { Text($0.label).tag($0.speech) } }
             Picker("Translate with", selection: $model.translateEngine) {
                 Text("This iPhone").tag("device")
                 Text("Soniox (faster)").tag("soniox")

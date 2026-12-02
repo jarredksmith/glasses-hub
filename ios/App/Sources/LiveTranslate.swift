@@ -7,6 +7,10 @@ struct TranslateLanguage: Identifiable, Hashable {
     let name: String
     let speech: String
     let translation: String
+    /// A language the iPhone can't recognise or translate by itself: it only works through Soniox.
+    var cloudOnly = false
+    /// The name as the pickers show it.
+    var label: String { cloudOnly ? name + " (Soniox only)" : name }
     /// The plain language code the cloud service uses.
     var cloud: String { String(speech.prefix(2)) }
     var id: String { speech }
@@ -22,6 +26,7 @@ struct TranslateLanguage: Identifiable, Hashable {
         TranslateLanguage(name: "Portuguese", speech: "pt-BR", translation: "pt"),
         TranslateLanguage(name: "Japanese", speech: "ja-JP", translation: "ja"),
         TranslateLanguage(name: "Korean", speech: "ko-KR", translation: "ko"),
+        TranslateLanguage(name: "Bulgarian", speech: "bg-BG", translation: "bg", cloudOnly: true),
     ]
     static func named(_ speech: String) -> TranslateLanguage { all.first { $0.speech == speech } ?? all[0] }
 }
