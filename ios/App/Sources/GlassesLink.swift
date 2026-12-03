@@ -18,6 +18,10 @@ final class GlassesLink: NSObject, ObservableObject, @preconcurrency CBCentralMa
     @Published private(set) var status = "Display is off."
     @Published private(set) var log: [String] = []
     @Published private(set) var rows = 7
+    /// Trying other text sizes after a change to the glasses' software: the size number to send (-1: the usual one)
+    /// and how many lines to lay out (0: the usual number).
+    var sizeTestFont = -1
+    var sizeTestRows = 0
     @Published private(set) var framesSent = 0
     @Published private(set) var glassesName = ""
     /// The glasses' battery, when they've mentioned it.
@@ -80,13 +84,14 @@ final class GlassesLink: NSObject, ObservableObject, @preconcurrency CBCentralMa
 
     func start(size: TextSize, refresh: Bool, finishScrollingText: Bool = false) {
         guard state == .off else { return }
-        session = CaptionSession(fontSize: size.fontSize, maxLines: size.rows)
+        let testing = sizeTestFont >= 0 || sizeTestRows > 0
+        session = CaptionSession(fontSize: sizeTestFont >= 0 ? sizeTestFont : size.fontSize, maxLines: sizeTestRows > 0 ? sizeTestRows : size.rows, exact: testing)
         session.refreshInterval = refresh ? 30 : nil
         session.finishScrollingText = finishScrollingText
         session.translationMode = translationMode
         session.minInterval = max(0.25, pace)
         decoder = FrameStreamDecoder()
-        rows = size.rows; framesSent = 0; eventsLogged = 0
+        rows = session.maxLines; framesSent = 0; eventsLogged = 0
         userStopped = false; wantsStart = true; run += 1
         state = .looking; status = "Looking for your glasses…"
         deadline = now + 10
@@ -133,7 +138,7 @@ final class GlassesLink: NSObject, ObservableObject, @preconcurrency CBCentralMa
     private func reopen() {
         guard let peripheral, peripheral.state == .connected, incoming != nil else { return }
         let old = session
-        session = CaptionSession(fontSize: old.fontSize, maxLines: old.maxLines)
+        session = CaptionSession(fontSize: old.fontSize, maxLines: old.maxLines, exact: old.exact)
         session.refreshInterval = old.refreshInterval
         session.finishScrollingText = old.finishScrollingText
         session.translationMode = translationMode

@@ -453,6 +453,8 @@ final class HubModel: ObservableObject {
     /// How to keep crown clicks coming (see GlassesLink.rearm).
     @Published var clickRearm: Int { didSet { defaults.set(clickRearm, forKey: "clickRearm2"); link.rearm = clickRearm } }
     /// Experiment for finding a click the glasses report every time. 0 = off.
+    @Published var sizeTestFont: Int { didSet { defaults.set(sizeTestFont, forKey: "sizeTestFont"); link.sizeTestFont = sizeTestFont } }
+    @Published var sizeTestRows: Int { didSet { defaults.set(sizeTestRows, forKey: "sizeTestRows"); link.sizeTestRows = sizeTestRows } }
     @Published var translationMode: Int { didSet { defaults.set(translationMode, forKey: "translationMode"); link.translationMode = translationMode } }
     @Published var scoresView: ScoresView { didSet { defaults.set(scoresView.rawValue, forKey: "scoresView") } }
     @Published var pinnedGame: String { didSet { defaults.set(pinnedGame, forKey: "pinnedGame"); repick() } }
@@ -592,6 +594,8 @@ final class HubModel: ObservableObject {
         crownScroll = bool("crownScroll", false)
         holdSelects = bool("holdSelects", false)
         translationMode = defaults.integer(forKey: "translationMode")
+        sizeTestFont = defaults.object(forKey: "sizeTestFont") as? Int ?? -1
+        sizeTestRows = defaults.integer(forKey: "sizeTestRows")
         clickRearm = defaults.object(forKey: "clickRearm2") as? Int ?? 0
         volumePaging = bool("volumePaging", true)
         logEvents = bool("logEvents", false)
@@ -705,6 +709,7 @@ final class HubModel: ObservableObject {
         link.logEvents = logEvents
         mailSignedIn = google.signedIn
         link.translationMode = translationMode
+        link.sizeTestFont = sizeTestFont; link.sizeTestRows = sizeTestRows
         if let saved = defaults.data(forKey: "drumKit").flatMap({ try? JSONDecoder().decode(DrumKit.self, from: $0) }) { drumKit = saved }
         loadChords(); loadDrums(); loadMovie(); loadLyrics()
         songEar.onHeard = { [weak self] heard in self?.heardSong(heard) }

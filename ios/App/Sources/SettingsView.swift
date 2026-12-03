@@ -174,8 +174,16 @@ struct SettingsView: View {
                     Text("Mode 3").tag(3)
                 }
                 Toggle("Let the crown scroll long text", isOn: $model.crownScroll)
+                Picker("Text size number to send", selection: $model.sizeTestFont) {
+                    Text("Usual").tag(-1)
+                    ForEach(0..<7, id: \.self) { Text("\($0)").tag($0) }
+                }
+                Picker("Lines to lay out", selection: $model.sizeTestRows) {
+                    Text("Usual").tag(0)
+                    ForEach(2..<11, id: \.self) { Text("\($0)").tag($0) }
+                }
             } header: { Text("Experiments") } footer: {
-                Text("Leftovers from working out the controls; none are needed. The glasses report a single crown click only once per screen, which is why select is a look up. Crown scrolling sends reader and news text in one piece and applies the next time the display starts.")
+                Text("The last two are for when an update to the glasses changes the text size: set how many lines the glasses really show, or try other size numbers, then stop and start the display. Put both back to Usual when a fix arrives.\n\nThe rest are leftovers from working out the controls; none are needed. The glasses report a single crown click only once per screen, which is why select is a look up. Crown scrolling sends reader and news text in one piece and applies the next time the display starts.")
             }
         }
     }

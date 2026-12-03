@@ -25,6 +25,7 @@ public struct CaptionSession {
     public private(set) var phase: Phase = .idle
     public private(set) var sid = ""
     public private(set) var fontSize: Int
+    public let exact: Bool
     public private(set) var maxLines: Int
     /// True once the glasses confirmed the layout. Text is sent either way; the confirmation often doesn't
     /// arrive on a shared connection.
@@ -54,10 +55,18 @@ public struct CaptionSession {
     private enum BusyWrite { case configure, text, stop, renewStop }
     private var renewAt: TimeInterval?
 
-    public init(fontSize: Int = 1, maxLines: Int = 7, sequenceStart: UInt16? = nil) {
-        let font = min(2, max(1, fontSize))
-        self.fontSize = font
-        self.maxLines = font == 1 ? min(7, max(1, maxLines)) : min(5, max(1, maxLines))
+    /// With `exact`, the size and line count are sent as given, for trying values the glasses' software
+    /// may have started using; otherwise they are held to the two sizes known to work.
+    public init(fontSize: Int = 1, maxLines: Int = 7, sequenceStart: UInt16? = nil, exact: Bool = false) {
+        self.exact = exact
+        if exact {
+            self.fontSize = min(9, max(0, fontSize))
+            self.maxLines = min(12, max(1, maxLines))
+        } else {
+            let font = min(2, max(1, fontSize))
+            self.fontSize = font
+            self.maxLines = font == 1 ? min(7, max(1, maxLines)) : min(5, max(1, maxLines))
+        }
         self.sequence = sequenceStart ?? UInt16.random(in: 32768...65000)
     }
 
@@ -124,11 +133,14 @@ public struct CaptionSession {
             return close("The glasses declined the display (code \(code)). Close what's open on them and try again.")
         }
         acknowledged = true
+        var raw = ""
         if let config = message.json["effective_config"] as? [String: Any] {
-            if let font = Envelope.int(config["font_size"]), (1...2).contains(font) { fontSize = font }
-            if let lines = Envelope.int(config["max_lines"]), (1...7).contains(lines) { maxLines = lines }
+            // what the glasses say they will really use, word for word, for when their software changes
+            raw = config.keys.sorted().map { "\($0)=\(config[$0] ?? "")" }.joined(separator: " ")
+            if let font = Envelope.int(config["font_size"]), (0...9).contains(font) { fontSize = font }
+            if let lines = Envelope.int(config["max_lines"]), (1...12).contains(lines) { maxLines = lines }
         }
-        return [.log("The glasses confirmed: text size \(fontSize), \(maxLines) lines.")]
+        return [.log("The glasses confirmed: text size \(fontSize), \(maxLines) lines." + (raw.isEmpty ? " (They didn't say what they'll use.)" : " Their settings: " + raw))]
     }
 
     public mutating func tick(now: TimeInterval) -> [Action] {
