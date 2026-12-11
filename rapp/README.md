@@ -49,3 +49,23 @@ controls that need only the crown's turn and click.
 
 Crown key codes on the iO, found with the lab app: click 13, forward 39, back 37. A page with buttons on
 it uses turns to move the highlight and the app never sees them, so the reader page has none.
+
+## news
+
+Headlines from RSS feeds (NPR, BBC, Hacker News), read on the glasses. A dim strip on top says the source,
+the place in the list and the story's age; the headline is at full brightness with the next one dimmed
+under it. Turn for the next or last headline, click for the feed's summary, click again to go back. Turning
+back past the first headline opens the list of sources, with Refresh and Hide. The phone page turns sources
+on and off, sets the text size, and can move through headlines by itself every 5 to 30 seconds.
+
+A mini-app may only reach hosts named in `networkHosts`, so a new source means a new build.
+
+## drums
+
+A follow-along drum trainer: a note road in four lanes (hi-hat, snare, tom, cymbal) coming towards a line,
+with the kick as a bar right across. Drawn on the canvas about 30 times a second. Click starts (after a
+bar's count-in) and stops; stopped, a turn changes the groove; playing, a turn changes the tempo and keeps
+your place. Grooves are rows of `x` and `-` in `src/drums.ts`.
+
+Found with the lab app: canvas opacity must be 0 to 1 (255 crashes the glasses), so dim colours here carry
+their opacity inside the colour value.

@@ -1,0 +1,10 @@
+import {appContext} from 'rapp'
+import {GlassesScene} from './GlassesScene'
+import {PhoneScene} from './PhoneScene'
+import {start} from './news'
+
+export async function main(_argv: string[]) {
+  await start().catch(() => {})
+  await appContext.runScene(PhoneScene, {on: 'phone'}).catch(() => {})
+  await appContext.runScene(GlassesScene, {on: 'glasses'}).catch(() => {})
+}
