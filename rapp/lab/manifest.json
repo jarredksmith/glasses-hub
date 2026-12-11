@@ -1,6 +1,6 @@
 {
   "package": "com.jarredsmith.glasseshub.lab",
-  "version": "0.3.0+3",
+  "version": "0.4.0+4",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",
@@ -12,5 +12,9 @@
   ],
   "networkHosts": [
     "api.github.com"
-  ]
+  ],
+  "scenes": {
+    "glasses": "always",
+    "phone": "always"
+  }
 }

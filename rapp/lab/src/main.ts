@@ -6,11 +6,12 @@ import {MenuScene} from './MenuScene'
 import {LevelScene, MotionNumbersScene} from './MotionScenes'
 import {PhoneScene} from './PhoneScene'
 import {InfoScene, NetScene, SpeechScene} from './ReportScenes'
-import {note, pages, reason} from './lab'
+import {note, noteFirst, pages, reason, restoreLog} from './lab'
 
 function show(name: string, scene: UISceneConstructor, before?: () => Promise<void>): void {
   pages[name] = async () => {
     try {
+      if (name !== 'menu') await noteFirst(`Opening the ${name} test`)
       if (before) await before()
       await appContext.runScene(scene, {on: 'glasses'})
     } catch (error) {
@@ -21,6 +22,7 @@ function show(name: string, scene: UISceneConstructor, before?: () => Promise<vo
 }
 
 export async function main(_argv: string[]) {
+  await restoreLog()
   show('menu', MenuScene)
   show('keys', KeyTestScene)
   show('motion', MotionNumbersScene)

@@ -1,30 +1,41 @@
 import {Custom, Lottie, State, Video, audioCapture, state, timers, type UI} from 'rapp'
 import {TestScene} from './TestScene'
-import {note, reason} from './lab'
+import {note, noteFirst, reason} from './lab'
 
 /** Canvas colours carry their opacity in front: fully opaque glasses green. */
 const GREEN = 0xff44ff66
-const RATES = [5, 10, 20, 30, 60]
+const STEPS = [
+  'a box and a line',
+  'three circles, colour written three ways',
+  'text',
+  'measured text with a box round it',
+  'an image',
+  'a moving dot, 5 redraws a second',
+  'a moving dot, 10 a second',
+  'a moving dot, 20 a second',
+  'a moving dot, 30 a second',
+  'a moving dot, 60 a second',
+] as const
+const RATES = [0, 0, 0, 0, 0, 5, 10, 20, 30, 60]
 
 @State
-class Sketch { x = 40; step = 0; rate = 20; textWidth = 0 }
+class Sketch { step = 0; x = 40; tick = 0 }
 
 /**
- * Drawing straight onto the lens: a dot moved by a timer (turn the crown to ask for more or fewer redraws
- * a second, and judge by eye how smooth it stays), lines, a box, an image, measured text, and the same
- * circle in three colour spellings to see which the glasses accept.
+ * Drawing straight onto the lens, one step at a time: turn the crown forward for the next thing. Each
+ * step is written to the log before it is tried, so if one crashes the app, the log says which.
  */
 export class DrawScene extends TestScene {
   private readonly sketch = state(new Sketch())
   private timer: ReturnType<typeof timers.setInterval> | undefined
-  private pick = 2
+  private step = 0
   private going = 1
+  private busy = false
 
   protected override onCreate(): void {
     this.title.set('Drawing')
     this.container.registerSceneCleanup(() => this.stop())
-    this.run()
-    note('Draw test opened')
+    void this.show(0)
   }
 
   private stop(): void {
@@ -32,27 +43,32 @@ export class DrawScene extends TestScene {
     this.timer = undefined
   }
 
-  private run(): void {
+  private async show(step: number): Promise<void> {
+    if (this.busy) return
+    this.busy = true
     this.stop()
-    const rate = RATES[this.pick]
-    this.foot.set(`Asking for ${rate} redraws a second · turn: change · click: back`)
-    const perStep = 160 / rate                                          // the dot crosses at the same pace whatever the rate
-    this.timer = timers.setInterval(() => {
-      this.sketch.update(draft => {
-        draft.rate = rate
-        draft.step += 1
-        draft.x += perStep * this.going
-        if (draft.x > 470) { draft.x = 470; this.going = -1 }
-        if (draft.x < 40) { draft.x = 40; this.going = 1 }
-      })
-    }, Math.round(1000 / rate))
+    this.step = Math.min(STEPS.length - 1, Math.max(0, step))
+    this.foot.set(`${this.step + 1}/${STEPS.length}: ${STEPS[this.step]} · turn: next · click: back`)
+    await noteFirst(`Draw step ${this.step + 1}: trying ${STEPS[this.step]}`)
+    this.sketch.update(draft => { draft.step = this.step })
+    const rate = RATES[this.step]
+    if (rate > 0) {
+      const perTick = 160 / rate                                        // the dot crosses at the same pace whatever the rate
+      this.timer = timers.setInterval(() => {
+        this.sketch.update(draft => {
+          draft.tick += 1
+          draft.x += perTick * this.going
+          if (draft.x > 470) { draft.x = 470; this.going = -1 }
+          if (draft.x < 40) { draft.x = 40; this.going = 1 }
+        })
+      }, Math.round(1000 / rate))
+    }
+    this.busy = false
   }
 
-  protected override onTurn(by: number): void {
-    this.pick = Math.min(RATES.length - 1, Math.max(0, this.pick + by))
-    note(`Draw test: asked for ${RATES[this.pick]} redraws a second`)
-    this.run()
-  }
+  protected override onTurn(by: number): void { void this.show(this.step + by) }
+
+  protected override onError(error: Error): void { note(`Draw page error at step ${this.step + 1}: ${reason(error)}`) }
 
   protected override content(): UI {
     return (
@@ -60,21 +76,25 @@ export class DrawScene extends TestScene {
         bind: this.sketch,
         draw: ({canvas, rect, context}) => {
           if (!rect) return
-          const x = rect.x, y = rect.y
+          const x = rect.x, y = rect.y, step = context.step
           const line = {color: GREEN, style: 'stroke' as const, strokeWidth: 2}
           canvas.drawRect(line, x + 1, y + 1, rect.width - 2, rect.height - 2, 8)
-          canvas.drawCircle({color: GREEN, style: 'fill'}, x + context.x, y + 30, 10)          // the moving dot
           canvas.drawLine(line, x + 30, y + 52, x + 480, y + 52)
-          // the same circle three ways: 1 colour with opacity in front, 2 plain colour, 3 plain colour plus alpha
-          canvas.drawCircle({color: 0xff44ff66, style: 'stroke', strokeWidth: 3}, x + 40, y + 84, 14)
-          canvas.drawCircle({color: 0x44ff66, style: 'stroke', strokeWidth: 3}, x + 90, y + 84, 14)
-          canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 140, y + 84, 14)
-          const words = `Text ${context.step % 100}`
-          const size = canvas.measureText(words, {fontSize: 20})
-          canvas.drawText({color: GREEN, style: 'fill'}, words, x + 180, y + 70, y + 70 + size.baselineY)
-          canvas.drawRect(line, x + 178, y + 68, size.width + 4, size.height + 4)             // should hug the text
-          canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
-          canvas.drawText({color: GREEN, style: 'fill'}, '1    2    3   circles: which show?', x + 34, y + 112, y + 130)
+          if (step >= 1) {
+            // 1: colour with its opacity in front, 2: plain colour, 3: plain colour and a separate alpha
+            canvas.drawCircle({color: 0xff44ff66, style: 'stroke', strokeWidth: 3}, x + 40, y + 84, 14)
+            canvas.drawCircle({color: 0x44ff66, style: 'stroke', strokeWidth: 3}, x + 90, y + 84, 14)
+            canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 140, y + 84, 14)
+          }
+          if (step >= 2) canvas.drawText({color: GREEN, style: 'fill'}, '1    2    3   which circles show?', x + 34, y + 112, y + 130)
+          if (step >= 3) {
+            const words = 'Measured'
+            const size = canvas.measureText(words, {fontSize: 20})
+            canvas.drawText({color: GREEN, style: 'fill'}, words, x + 200, y + 70, y + 70 + size.baselineY)
+            canvas.drawRect(line, x + 198, y + 68, size.width + 4, size.height + 4)             // should hug the word
+          }
+          if (step >= 4) canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
+          if (step >= 5) canvas.drawCircle({color: GREEN, style: 'fill'}, x + context.x, y + 30, 10)
         },
       }).style({width: 508, height: 150})
     )
