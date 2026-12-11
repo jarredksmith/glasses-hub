@@ -19,3 +19,6 @@ export function reason(error: unknown): string {
   }
   return String(error)
 }
+
+/** Ways to change the page on the glasses, filled in at start so the pages needn't import each other. */
+export const scenes: {main?: () => Promise<void>; keyTest?: () => Promise<void>} = {}

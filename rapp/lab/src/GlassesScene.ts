@@ -2,7 +2,7 @@ import {
   Button, Column, IMUEvent, KeyEvent, Row, Space, Text, TouchEvent, UIScene, audioCapture, sensors,
   speechRecognition, state, type IMULease, type InputEvent, type Size, type UI,
 } from 'rapp'
-import {note, reason} from './lab'
+import {note, reason, scenes} from './lab'
 
 const colors = {background: 0x000000, text: 0xe6e6e6, muted: 0x8fa39b, accent: 0x02c28d}
 type Mode = 'keys' | 'motion' | 'speech' | 'info'
@@ -113,8 +113,10 @@ export class GlassesScene extends UIScene {
     this.mode = mode
     try {
       if (mode === 'keys') {
+        // the buttons on this page swallow crown turns to move the highlight, so the test runs on a bare page
         this.title.set('Keys and touch')
-        this.body.set(this.inputs.join('\n') || 'Turn, press and hold the crown, and touch the temple. Each one that reaches the app is listed here.')
+        this.body.set('Opening the key test...')
+        await scenes.keyTest?.()
       } else if (mode === 'motion') {
         this.title.set('Head motion')
         this.body.set('Asking the glasses for motion...')
@@ -164,7 +166,7 @@ export class GlassesScene extends UIScene {
   protected override buildContent(): UI {
     this.setFocusWrapEnabled(true)
     return Column({}, [
-      Row({}, [this.tab('Keys', 'keys'), Space(8), this.tab('Motion', 'motion'), Space(8), this.tab('Speech', 'speech'), Space(8), this.tab('Info', 'info')]),
+      Row({}, [this.tab('Key test', 'keys'), Space(8), this.tab('Motion', 'motion'), Space(8), this.tab('Speech', 'speech'), Space(8), this.tab('Info', 'info')]),
       Space(8),
       Text({str: this.title, maxLines: 1}).style({width: this.inner, height: 24, fontSize: 18, textColor: colors.accent}),
       Text({str: this.body, maxLines: 4}).style({width: this.inner, height: 92, fontSize: 17, textColor: colors.text}),
