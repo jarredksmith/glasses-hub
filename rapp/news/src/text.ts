@@ -63,7 +63,7 @@ export function plain(raw: string): string {
     .replace(/…/g, '...').replace(/[  -​ ﻿]/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-export interface Story { title: string; summary: string; link: string; at: number }
+export interface Story { title: string; summary: string; link: string; at: number; image: string }
 
 /** Pulls the stories out of an RSS or Atom feed. Feeds in the wild aren't always strict, so this doesn't insist. */
 export function stories(xml: string, most = 25): Story[] {
@@ -81,7 +81,7 @@ export function stories(xml: string, most = 25): Story[] {
     let link = plain(field('link'))
     if (link === '') { const href = block.match(/<link[^>]*href=["']([^"']+)["']/i); if (href) link = href[1] }
     const when = Date.parse(plain(field('pubDate') || field('published') || field('updated')))
-    out.push({title, summary, link, at: Number.isFinite(when) ? when : 0})
+    out.push({title, summary, link, at: Number.isFinite(when) ? when : 0, image: picture(block)})
     if (out.length >= most) break
   }
   return out
@@ -95,4 +95,27 @@ export function age(at: number, now: number): string {
   if (minutes < 60) return `${minutes} min ago`
   if (minutes < 60 * 36) return `${Math.round(minutes / 60)} h ago`
   return `${Math.round(minutes / 1440)} d ago`
+}
+
+/** Where pictures may come from: a mini-app can only reach hosts named in its manifest. */
+const PICTURE_HOSTS = ['npr.brightspotcdn.com', 'ichef.bbci.co.uk']
+
+/** A story's picture, if the feed names one on a host the app may reach. */
+function picture(block: string): string {
+  const open = decode(block.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'))
+  const found = [...open.matchAll(/<(?:media:thumbnail|media:content|enclosure|img)\b[^>]*?\b(?:url|src)=["']([^"']+)["']/gi)].map(each => decode(each[1]))
+  return found.find(url => PICTURE_HOSTS.some(host => url.startsWith(`https://${host}/`))) ?? ''
+}
+
+/** The paragraphs of an article page, or none if the page doesn't look like an article we can read. */
+export function article(html: string): string[] {
+  const clean = html.replace(/<(script|style|noscript|figure|figcaption|nav|header|footer|aside|form|button)\b[\s\S]*?<\/\1>/gi, ' ')
+  const region = clean.match(/<div[^>]*class="[^"]*paragraphs-container[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1]
+    ?? clean.match(/<article[\s>][\s\S]*<\/article>/i)?.[0] ?? clean
+  const out: string[] = []
+  for (const each of region.match(/<p[\s>][\s\S]*?<\/p>/gi) ?? []) {
+    const text = plain(each)
+    if (text.length >= 40 || (text.length >= 15 && /[.!?"']$/.test(text))) out.push(text)
+  }
+  return out.length >= 3 && out.join(' ').length >= 500 ? out : []
 }

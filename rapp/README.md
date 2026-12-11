@@ -52,13 +52,17 @@ it uses turns to move the highlight and the app never sees them, so the reader p
 
 ## news
 
-Headlines from RSS feeds (NPR, BBC, Hacker News), read on the glasses. A dim strip on top says the source,
-the place in the list and the story's age; the headline is at full brightness with the next one dimmed
-under it. Turn for the next or last headline, click for the feed's summary, click again to go back. Turning
-back past the first headline opens the list of sources, with Refresh and Hide. The phone page turns sources
-on and off, sets the text size, and can move through headlines by itself every 5 to 30 seconds.
+News from RSS feeds (NPR, BBC, Hacker News), read on the glasses. Each mode is its own page:
 
-A mini-app may only reach hosts named in `networkHosts`, so a new source means a new build.
+- Card: the source as a solid tag, the place in the list and the story's age, then one headline in a frame
+  with its picture beside it, a bar for how far through the list, and the next headline dimmed. A new
+  headline slides in and fades up.
+- Story: click a headline. The feed's summary shows at once while the full text is fetched (NPR from its
+  plain-text edition, BBC from the article page) and set a page at a time, with a bar for the place.
+- Sources: turn back past the first headline. The chosen row is a solid bar; also Refresh and Hide.
+
+Built from ordinary components (backgrounds, rounded corners, opacity and offsets driven by state), not
+canvas text. A mini-app may only reach hosts named in `networkHosts`, so a new source means a new build.
 
 ## drums
 

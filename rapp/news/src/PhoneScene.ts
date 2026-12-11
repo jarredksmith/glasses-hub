@@ -1,5 +1,5 @@
 import {Button, Column, Row, Scroll, Slider, Space, Text, UIScene, state, type Size, type UI} from 'rapp'
-import {SIZES, auto, autoLabel, nowLink, nowTitle, refresh, setSize, sourceLabel, status, toggleSource} from './news'
+import {SIZES, auto, autoLabel, nowLink, nowTitle, pictureLabel, refresh, setSize, sourceLabel, status, togglePictures, toggleSource} from './news'
 
 const colors = {text: 0xe6e6e6, muted: 0x8fa39b}
 
@@ -32,7 +32,7 @@ export class PhoneScene extends UIScene {
       Column({}, [
         Text({str: 'Glasses Hub News'}).style({width: this.inner, fontSize: 22, textColor: colors.text}),
         Space(6),
-        this.label('On the glasses: turn the crown for the next or last headline, click to read the summary, click again to go back. Turn back past the first headline for the list of sources, a refresh and hiding the display. Hold the crown to leave.'),
+        this.label('On the glasses: turn the crown for the next or last headline, click to read the story (turn to page through it), click again to go back. Turn back past the first headline for the list of sources, a refresh and hiding the display. Hold the crown to leave.'),
         Space(14),
         Text({str: status}).style({width: this.inner, fontSize: 14, textColor: colors.text}),
         Space(6),
@@ -56,6 +56,8 @@ export class PhoneScene extends UIScene {
           Space(8),
           Button({label: SIZES[2].name}).design({kind: 'secondary'}).style({width: this.third, height: 44}).onClick(() => setSize(2)),
         ]),
+        Space(10),
+        Button({label: pictureLabel}).design({kind: 'secondary'}).style({width: this.inner, height: 44}).onClick(() => togglePictures()),
         Space(16),
         this.label('Move through headlines by itself (0 is off, up to every 30 seconds)'),
         Space(6),

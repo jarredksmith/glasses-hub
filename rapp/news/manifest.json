@@ -1,13 +1,18 @@
 {
   "package": "com.jarredsmith.glasseshub.news",
-  "version": "0.1.0+1",
+  "version": "0.2.0+2",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",
   "permissions": [],
   "networkHosts": [
     "feeds.npr.org",
+    "text.npr.org",
+    "npr.brightspotcdn.com",
     "feeds.bbci.co.uk",
+    "www.bbc.com",
+    "www.bbc.co.uk",
+    "ichef.bbci.co.uk",
     "hnrss.org"
   ],
   "scenes": {
