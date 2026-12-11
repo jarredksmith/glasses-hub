@@ -17,9 +17,8 @@ const STEPS = [
   'a moving dot, 30 a second',
   'a faint circle, opacity given inside the colour',
   'a faint circle, opacity given as 0.4',
-  'a circle with opacity given as 255 (crashed last time)',
 ] as const
-const RATES = [0, 0, 0, 0, 0, 0, 5, 10, 20, 30, 0, 0, 0]
+const RATES = [0, 0, 0, 0, 0, 0, 5, 10, 20, 30, 0, 0]
 
 @State
 class Sketch { step = 0; x = 40; tick = 0 }
@@ -98,10 +97,9 @@ export class DrawScene extends TestScene {
           }
           if (step >= 5) canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
           if (step >= 6 && step <= 9) canvas.drawLine({color: GREEN, style: 'stroke', strokeWidth: 8, strokeCap: 'round'}, x + context.x - 6, y + 30, x + context.x + 6, y + 30)
-          // opacity last: giving it as a separate number is what crashed the app in the last build
+          // opacity runs from 0 to 1; giving it as 255 crashes the app on the glasses
           if (step >= 10) canvas.drawCircle({color: 0x6644ff66, style: 'fill'}, x + 190, y + 84, 14)
           if (step >= 11) canvas.drawCircle({color: GREEN, alpha: 0.4, style: 'fill'}, x + 190, y + 122, 10)
-          if (step >= 12) canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 160, y + 122, 10)
         },
       }).style({width: 508, height: 150})
     )

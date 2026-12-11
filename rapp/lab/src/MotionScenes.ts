@@ -1,4 +1,4 @@
-import {Custom, Lottie, State, lottieController, sensors, state, type IMUEvent, type IMULease, type UI} from 'rapp'
+import {Custom, Lottie, State, lottieController, sensors, state, timers, type IMUEvent, type IMULease, type UI} from 'rapp'
 import {TestScene} from './TestScene'
 import {note, reason} from './lab'
 
@@ -52,7 +52,7 @@ abstract class AngleScene extends MotionScene {
   private seen = 0
   private rest: number[] | undefined
   private down = 0
-  private choice = 0
+  private choice = 2                                                    // right for these glasses: down is x, lean shows on z
   protected abstract readonly name: string
 
   protected angles(event: IMUEvent): {roll: number; pitch: number} | undefined {
@@ -121,10 +121,13 @@ class Horizon { roll = 0; pitch = 0; draws = 0 }
 export class LevelScene extends AngleScene {
   protected readonly name = 'Level'
   private readonly horizon = state(new Horizon())
-  private drawnAt = 0
   private draws = 0
   private smoothRoll = 0
   private smoothPitch = 0
+  private wantRoll = 0
+  private wantPitch = 0
+  private clock: ReturnType<typeof timers.setInterval> | undefined
+  private clockSince = 0
 
   protected override onCreate(): void {
     this.title.set('Level (drawn, follows your head)')
@@ -132,18 +135,24 @@ export class LevelScene extends AngleScene {
     super.onCreate()
   }
 
+  // Motion arrives in bursts, a few times a second, so the line is moved by a steady clock that eases
+  // towards the latest reading instead of jumping each time a burst lands.
   protected override onMotion(event: IMUEvent): void {
     this.samples += 1
     const tilt = this.angles(event)
     if (!tilt) return
-    this.smoothRoll += (tilt.roll - this.smoothRoll) * 0.3              // a little smoothing so it doesn't jitter
-    this.smoothPitch += (tilt.pitch - this.smoothPitch) * 0.3
-    const now = Date.now()
-    if (now - this.drawnAt < 50) return                                  // at most 20 redraws a second
-    this.drawnAt = now
-    this.draws += 1
-    this.horizon.update(draft => { draft.roll = this.smoothRoll; draft.pitch = this.smoothPitch; draft.draws = this.draws })
-    if (this.draws === 100) note(`Level: ${this.rate()} samples a second in, ${Math.round(this.draws * 1000 / Math.max(1, now - this.since))} redraws a second asked`)
+    this.wantRoll = tilt.roll
+    this.wantPitch = tilt.pitch
+    if (this.clock !== undefined) return
+    this.clock = timers.setInterval(() => {
+      this.smoothRoll += (this.wantRoll - this.smoothRoll) * 0.25
+      this.smoothPitch += (this.wantPitch - this.smoothPitch) * 0.25
+      this.draws += 1
+      this.horizon.update(draft => { draft.roll = this.smoothRoll; draft.pitch = this.smoothPitch; draft.draws = this.draws })
+      if (this.draws === 150) note(`Level: ${this.rate()} samples a second in, ${Math.round(150000 / Math.max(1, Date.now() - this.clockSince))} redraws a second asked`)
+    }, 33)
+    this.clockSince = Date.now()
+    this.container.registerSceneCleanup(() => { if (this.clock !== undefined) timers.clearInterval(this.clock); this.clock = undefined })
   }
 
   protected override content(): UI {
