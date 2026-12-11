@@ -64,6 +64,18 @@ export const sourceLabel = SOURCES.map(each => state(`On: ${each.name}`))
 export const pictureLabel = state('Pictures: on')
 
 export type Mode = 'list' | 'story' | 'sources' | 'hidden'
+
+/**
+ * The dressing-up, a piece at a time. Each piece is something these glasses haven't been seen to draw,
+ * and one of them crashed the app. So they start off and are tried one by one: a note is saved before a
+ * piece is switched on, and if the app dies, the next start finds the note and leaves that piece off.
+ */
+export const STYLES = ['fill', 'round', 'move', 'spin', 'picture', 'menu'] as const
+export type StyleName = typeof STYLES[number]
+const STYLE_WORDS: Record<StyleName, string> = {fill: 'solid shapes', round: 'rounded corners', move: 'sliding and fading', spin: 'busy sign', picture: 'pictures', menu: 'solid menu bar'}
+export const feats: Record<StyleName, boolean> = {fill: false, round: false, move: false, spin: false, picture: false, menu: false}
+const verdict: Partial<Record<StyleName, 'ok' | 'bad'>> = {}
+export const styleReport = state('Styling: not tried yet')
 /** Set by the app's start: puts the page for a mode on the glasses. */
 export const screens: {show?: (mode: Mode) => void} = {}
 
@@ -97,6 +109,7 @@ function to(wanted: Mode): void {
 // ---- movement: new content slides in and fades up over a fifth of a second
 
 function arrive(axis: 'x' | 'y', from: number): void {
+  if (!feats.move) return
   if (mover !== undefined) timers.clearInterval(mover)
   const slide = axis === 'x' ? slideX : slideY
   let frame = 0
@@ -112,8 +125,8 @@ function arrive(axis: 'x' | 'y', from: number): void {
 // ---- drawing
 
 function header(name: string, words: string): void {
-  set(chip, name)
-  set(chipWidth, Math.round(widthOf(name) * 18 + 22))
+  set(chip, feats.fill ? ` ${name}` : name)
+  set(chipWidth, Math.round(widthOf(name) * 18 + 24))
   set(meta, words)
   set(busy, held[source].busy || reading ? 1 : 0)
 }
@@ -124,7 +137,7 @@ function drawSources(): void {
   const first = Math.min(Math.max(0, pick - 2), Math.max(0, all.length - rows))
   for (let row = 0; row < rows; row++) {
     const at = first + row, chosen = at === pick
-    set(menuText[row], at < all.length ? `  ${all[at]}` : '')
+    set(menuText[row], at < all.length ? `${feats.menu ? ' ' : chosen ? '>' : ' '} ${all[at]}` : '')
     set(menuBack[row], chosen && at < all.length ? GREEN : BLACK)       // the chosen row is a solid bar with dark words
     set(menuColor[row], chosen ? BLACK : GREEN)
   }
@@ -173,7 +186,7 @@ function draw(): void {
   nowTitle.set(story.title); nowLink.set(story.link)
   if (mode === 'story') { drawStory(story); return }
   header(name, [`${item + 1}/${here.stories.length}`, age(story.at, Date.now())].filter(part => part !== '').join(' · '))
-  const shown = pictures && story.image !== ''
+  const shown = pictures && feats.picture && story.image !== ''
   set(pictureUrl, shown ? story.image : '')
   set(pictureWidth, shown ? PICTURE.width : 0)
   set(pictureGap, shown ? PICTURE.gap : 0)
@@ -257,7 +270,11 @@ function open(at: number): void {
 function step(by: number): void {
   const here = held[source]
   if (item + by >= 0 && item + by < here.stories.length) { item += by; scroll = 0; to('list'); arrive('x', by * 28); return }
-  if (by < 0) { pick = Math.max(0, active().indexOf(source)); to('sources'); return }
+  if (by < 0) {
+    pick = Math.max(0, active().indexOf(source))
+    if (verdict.menu === undefined && verdict.fill === 'ok') { mode = 'sources'; void attempt('menu'); return }
+    to('sources'); return
+  }
   const list = active()
   if (list.length > 0) open(list[(list.indexOf(source) + 1) % list.length])
 }
@@ -359,6 +376,66 @@ export async function start(): Promise<void> {
   restartTicker()
   relayout()
   void load(source)
+}
+
+// ---- trying the styling out
+
+const pause = (ms: number) => new Promise<void>(done => { timers.setTimeout(() => done(), ms) })
+
+function report(trying?: StyleName): void {
+  const parts = STYLES.map(name => `${STYLE_WORDS[name]}: ${verdict[name] === 'ok' ? 'on' : verdict[name] === 'bad' ? 'CRASHED, left off' : name === trying ? 'trying now' : 'not tried yet'}`)
+  styleReport.set(`Styling on these glasses. ${parts.join('. ')}.`)
+}
+
+async function settle(name: StyleName, good: boolean): Promise<void> {
+  verdict[name] = good ? 'ok' : 'bad'
+  feats[name] = good
+  await storage.set('styles', verdict).catch(() => {})
+  await storage.remove('trying').catch(() => {})
+  report()
+}
+
+let attempting = false
+async function attempt(name: StyleName): Promise<void> {
+  while (attempting) await pause(500)
+  if (verdict[name] !== undefined) { draw(); screens.show?.(mode); return }
+  attempting = true
+  await storage.set('trying', name).catch(() => {})                    // saved before the risky bit, so a crash leaves a trace
+  feats[name] = true
+  report(name)
+  draw()
+  screens.show?.(mode)
+  await pause(4000)
+  await settle(name, true)
+  attempting = false
+}
+
+/** Call once the first page is up. Works through the untried pieces while the app is in use. */
+export async function tryStyles(): Promise<void> {
+  const [saved, trying] = await Promise.all(['styles', 'trying'].map(name => storage.get(name).catch(() => null)))
+  if (saved && typeof saved === 'object') for (const name of STYLES) { const was = (saved as Record<string, unknown>)[name]; if (was === 'ok' || was === 'bad') { verdict[name] = was; feats[name] = was === 'ok' } }
+  if (typeof trying === 'string' && (STYLES as readonly string[]).includes(trying)) await settle(trying as StyleName, false)
+  const plainCrashed = trying === 'plain'
+  report()
+  if (plainCrashed) styleReport.set(`The plain page crashed last time, before any styling was tried. ${styleReport.get()}`)
+  await storage.set('trying', 'plain').catch(() => {})
+  draw()
+  if (STYLES.some(name => feats[name])) screens.show?.(mode)
+  await pause(3000)
+  await storage.remove('trying').catch(() => {})
+  for (const name of STYLES) {
+    if (verdict[name] !== undefined) continue
+    if (name === 'menu') continue                                       // tried the first time the sources page opens
+    if (name === 'picture') {
+      // needs a headline with a picture on show
+      let waited = 0
+      const ready = () => mode === 'list' && pictures && (held[source].stories[item]?.image ?? '') !== ''
+      while (!ready() && waited < 120) { await pause(1000); waited += 1 }
+      if (!ready()) continue
+    }
+    while (mode === 'hidden' || mode === 'sources') await pause(1000)
+    await attempt(name)
+  }
 }
 
 export function stop(): void {

@@ -1,7 +1,7 @@
 import {appContext, type UISceneConstructor} from 'rapp'
 import {CardScene, HiddenScene, SourcesScene, StoryScene} from './GlassesScenes'
 import {PhoneScene} from './PhoneScene'
-import {screens, start, type Mode} from './news'
+import {screens, start, tryStyles, type Mode} from './news'
 
 const PAGES: Record<Mode, UISceneConstructor> = {list: CardScene, story: StoryScene, sources: SourcesScene, hidden: HiddenScene}
 
@@ -10,4 +10,5 @@ export async function main(_argv: string[]) {
   await start().catch(() => {})
   await appContext.runScene(PhoneScene, {on: 'phone'}).catch(() => {})
   await appContext.runScene(CardScene, {on: 'glasses'}).catch(() => {})
+  void tryStyles().catch(() => {})
 }

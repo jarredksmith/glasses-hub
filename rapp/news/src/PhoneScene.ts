@@ -1,5 +1,5 @@
 import {Button, Column, Row, Scroll, Slider, Space, Text, UIScene, state, type Size, type UI} from 'rapp'
-import {SIZES, auto, autoLabel, nowLink, nowTitle, pictureLabel, refresh, setSize, sourceLabel, status, togglePictures, toggleSource} from './news'
+import {SIZES, auto, autoLabel, nowLink, nowTitle, pictureLabel, refresh, styleReport, setSize, sourceLabel, status, togglePictures, toggleSource} from './news'
 
 const colors = {text: 0xe6e6e6, muted: 0x8fa39b}
 
@@ -64,6 +64,8 @@ export class PhoneScene extends UIScene {
         Slider({bind: auto, min: 0, max: 30, step: 5}).style({width: this.inner}),
         Space(4),
         Text({str: autoLabel}).style({width: this.inner, fontSize: 13, textColor: colors.muted}),
+        Space(16),
+        Text({str: styleReport}).style({width: this.inner, fontSize: 13, textColor: colors.muted}),
         Space(24),
       ]).style({width: this.width, padding: 16}),
     ]).style({width: this.width, height: this.height, background: 0x000000})

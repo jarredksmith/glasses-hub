@@ -103,8 +103,12 @@ const PICTURE_HOSTS = ['npr.brightspotcdn.com', 'ichef.bbci.co.uk']
 /** A story's picture, if the feed names one on a host the app may reach. */
 function picture(block: string): string {
   const open = decode(block.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'))
-  const found = [...open.matchAll(/<(?:media:thumbnail|media:content|enclosure|img)\b[^>]*?\b(?:url|src)=["']([^"']+)["']/gi)].map(each => decode(each[1]))
-  return found.find(url => PICTURE_HOSTS.some(host => url.startsWith(`https://${host}/`))) ?? ''
+  const tag = /<(?:media:thumbnail|media:content|enclosure|img)\b[^>]*?\b(?:url|src)=["']([^"']+)["']/gi
+  for (let found = tag.exec(open); found !== null; found = tag.exec(open)) {
+    const url = decode(found[1])
+    if (PICTURE_HOSTS.some(host => url.startsWith(`https://${host}/`))) return url
+  }
+  return ''
 }
 
 /** The paragraphs of an article page, or none if the page doesn't look like an article we can read. */
