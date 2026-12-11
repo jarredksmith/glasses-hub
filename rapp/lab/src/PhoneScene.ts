@@ -1,0 +1,29 @@
+import {Column, Scroll, Space, Text, UIScene, state, type Size, type UI} from 'rapp'
+import {report} from './lab'
+
+/** The phone side: a running list of everything the tests found, newest first. */
+export class PhoneScene extends UIScene {
+  private readonly width = state(360)
+  private readonly height = state(700)
+  private readonly inner = state(328)
+
+  protected override onResize(size: Size): void {
+    super.onResize(size)
+    this.width.set(size.width)
+    this.height.set(size.height)
+    this.inner.set(Math.max(120, size.width - 32))
+  }
+
+  protected override buildContent(): UI {
+    return Scroll({}, [
+      Column({}, [
+        Text({str: 'Glasses Hub Lab'}).style({width: this.inner, fontSize: 22, textColor: 0xe6e6e6}),
+        Space(6),
+        Text({str: 'Use the four buttons on the glasses. Everything found is listed here, newest first. Screenshot this page and send it to Claude.'})
+          .style({width: this.inner, fontSize: 14, textColor: 0x8fa39b}),
+        Space(14),
+        Text({str: report}).style({width: this.inner, fontSize: 14, textColor: 0xe6e6e6}),
+      ]).style({width: this.width, padding: 16}),
+    ]).style({width: this.width, height: this.height, background: 0x000000})
+  }
+}
