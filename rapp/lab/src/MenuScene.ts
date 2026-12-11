@@ -2,10 +2,10 @@ import {Button, Column, Row, Space, Text, UIScene, state, type Size, type UI} fr
 import {GREEN, go, last, menu} from './lab'
 
 const TESTS: ReadonlyArray<readonly [string, string]> = [
-  ['Keys', 'keys'], ['Motion', 'motion'], ['Level', 'level'],
-  ['Draw', 'draw'], ['Video', 'video'], ['Anim', 'anim'],
-  ['Camera', 'camera'], ['Photo', 'photo'], ['Mic', 'mic'],
-  ['Speech', 'speech'], ['Net', 'net'], ['Info', 'info'],
+  ['Draw', 'draw'], ['Level', 'level'], ['Tilt', 'tilt'],
+  ['Mic', 'mic'], ['Speech', 'speech'], ['Net', 'net'],
+  ['Keys', 'keys'], ['Motion', 'motion'], ['Info', 'info'],
+  ['Anim', 'anim'], ['Video', 'video'], ['Camera', 'camera'],
 ]
 const SCREENS = Math.ceil(TESTS.length / 3)
 

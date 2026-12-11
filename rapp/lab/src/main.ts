@@ -1,6 +1,6 @@
 import {appContext, type UISceneConstructor} from 'rapp'
-import {CameraScene, PhotoScene, prepareCamera, preparePhoto} from './CameraScenes'
-import {AnimScene, DrawScene, MicScene, VideoScene} from './DrawScenes'
+import {CameraScene, prepareCamera} from './CameraScenes'
+import {AnimScene, DrawScene, MicScene, TiltScene, VideoScene} from './DrawScenes'
 import {KeyTestScene} from './KeyTestScene'
 import {MenuScene} from './MenuScene'
 import {LevelScene, MotionNumbersScene} from './MotionScenes'
@@ -28,9 +28,9 @@ export async function main(_argv: string[]) {
   show('motion', MotionNumbersScene)
   show('level', LevelScene)
   show('draw', DrawScene)
+  show('tilt', TiltScene)
   show('video', VideoScene)
   show('camera', CameraScene, prepareCamera)
-  show('photo', PhotoScene, preparePhoto)
   show('mic', MicScene)
   show('speech', SpeechScene)
   show('anim', AnimScene)

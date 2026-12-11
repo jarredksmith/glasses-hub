@@ -51,7 +51,8 @@ export class NetScene extends TestScene {
     const found: string[] = []
     try {
       const started = Date.now()
-      const reply = await fetch('https://api.github.com/zen')
+      // this service turns away requests that don't say what is asking
+      const reply = await fetch('https://api.github.com/zen', {headers: {'User-Agent': 'GlassesHubLab/0.5', 'Accept': 'text/plain'}})
       const text = (await reply.text()).slice(0, 60)
       found.push(`Internet: ${reply.status} in ${Date.now() - started} ms`, `"${text}"`)
     } catch (error) { found.push(`Internet failed: ${reason(error)}`) }

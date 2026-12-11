@@ -1,4 +1,4 @@
-import {Custom, Lottie, State, Video, audioCapture, state, timers, type UI} from 'rapp'
+import {Custom, Lottie, State, Video, audioCapture, lottieController, sensors, state, timers, type IMUEvent, type IMULease, type UI} from 'rapp'
 import {TestScene} from './TestScene'
 import {note, noteFirst, reason} from './lab'
 
@@ -6,7 +6,12 @@ import {note, noteFirst, reason} from './lab'
 const GREEN = 0xff44ff66
 const STEPS = [
   'a box and a line',
-  'three circles, colour written three ways',
+  'the same box and line, drawn again',
+  'a circle outline (colour with opacity in front)',
+  'a filled circle',
+  'a circle in plain colour',
+  'a circle in plain colour with alpha',
+  'a second rounded box',
   'text',
   'measured text with a box round it',
   'an image',
@@ -14,9 +19,8 @@ const STEPS = [
   'a moving dot, 10 a second',
   'a moving dot, 20 a second',
   'a moving dot, 30 a second',
-  'a moving dot, 60 a second',
 ] as const
-const RATES = [0, 0, 0, 0, 0, 5, 10, 20, 30, 60]
+const RATES = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 20, 30]
 
 @State
 class Sketch { step = 0; x = 40; tick = 0 }
@@ -80,21 +84,20 @@ export class DrawScene extends TestScene {
           const line = {color: GREEN, style: 'stroke' as const, strokeWidth: 2}
           canvas.drawRect(line, x + 1, y + 1, rect.width - 2, rect.height - 2, 8)
           canvas.drawLine(line, x + 30, y + 52, x + 480, y + 52)
-          if (step >= 1) {
-            // 1: colour with its opacity in front, 2: plain colour, 3: plain colour and a separate alpha
-            canvas.drawCircle({color: 0xff44ff66, style: 'stroke', strokeWidth: 3}, x + 40, y + 84, 14)
-            canvas.drawCircle({color: 0x44ff66, style: 'stroke', strokeWidth: 3}, x + 90, y + 84, 14)
-            canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 140, y + 84, 14)
-          }
-          if (step >= 2) canvas.drawText({color: GREEN, style: 'fill'}, '1    2    3   which circles show?', x + 34, y + 112, y + 130)
-          if (step >= 3) {
+          if (step >= 2) canvas.drawCircle({color: 0xff44ff66, style: 'stroke', strokeWidth: 3}, x + 40, y + 84, 14)
+          if (step >= 3) canvas.drawCircle({color: 0xff44ff66, style: 'fill'}, x + 90, y + 84, 14)
+          if (step >= 4) canvas.drawCircle({color: 0x44ff66, style: 'stroke', strokeWidth: 3}, x + 140, y + 84, 14)
+          if (step >= 5) canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 190, y + 84, 14)
+          if (step >= 6) canvas.drawRect(line, x + 230, y + 66, 60, 36, 8)
+          if (step >= 7) canvas.drawText({color: GREEN, style: 'fill'}, 'Text', x + 310, y + 70, y + 92)
+          if (step >= 8) {
             const words = 'Measured'
             const size = canvas.measureText(words, {fontSize: 20})
-            canvas.drawText({color: GREEN, style: 'fill'}, words, x + 200, y + 70, y + 70 + size.baselineY)
-            canvas.drawRect(line, x + 198, y + 68, size.width + 4, size.height + 4)             // should hug the word
+            canvas.drawText({color: GREEN, style: 'fill'}, words, x + 34, y + 112, y + 112 + size.baselineY)
+            canvas.drawRect(line, x + 32, y + 110, size.width + 4, size.height + 4)               // should hug the word
           }
-          if (step >= 4) canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
-          if (step >= 5) canvas.drawCircle({color: GREEN, style: 'fill'}, x + context.x, y + 30, 10)
+          if (step >= 9) canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
+          if (step >= 10) canvas.drawLine({color: GREEN, style: 'stroke', strokeWidth: 8, strokeCap: 'round'}, x + context.x - 6, y + 30, x + context.x + 6, y + 30)
         },
       }).style({width: 508, height: 150})
     )
@@ -190,5 +193,60 @@ export class MicScene extends TestScene {
         },
       }).style({width: 508, height: 150})
     )
+  }
+}
+
+/**
+ * A way round canvas drawing, if that stays unreliable: an animation of a line turning, not played but
+ * set to whichever frame matches the lean of the head. If this follows the head, needles and gauges can
+ * be built the same way.
+ */
+export class TiltScene extends TestScene {
+  private readonly player = lottieController()
+  private lease: IMULease | undefined
+  private lean = 0
+  private setAt = 0
+  private sets = 0
+  private since = 0
+
+  protected override onCreate(): void {
+    this.title.set('Tilt (animation set by your head)')
+    this.foot.set('Lean your head left and right · click: back')
+    this.container.registerSceneCleanup(() => { void this.lease?.stop().catch(() => {}); this.lease = undefined })
+    void this.begin()
+  }
+
+  private async begin(): Promise<void> {
+    try {
+      const caps = await sensors.imu.capabilities({target: 'glasses'})
+      if (!caps.available || !caps.components.includes('accelerometer')) { this.foot.set('No motion data · click: back'); return }
+      this.since = Date.now()
+      this.lease = await sensors.imu.start({target: 'glasses', components: ['accelerometer'], frequencyHz: Math.min(25, caps.maxFrequencyHz || 25),
+        coordinateFrame: caps.coordinateFrames.includes('device') ? 'device' : 'sensor'})
+      note('Tilt test started: the line should lean as the head does')
+    } catch (error) {
+      this.foot.set(`Didn't work: ${reason(error)}`)
+      note(`Tilt failed: ${reason(error)}`)
+    }
+  }
+
+  protected override onMotion(event: IMUEvent): void {
+    const a = event.accelerometer
+    if (!a) return
+    const roll = Math.atan2(a.x, a.z) * 180 / Math.PI
+    this.lean += (roll - this.lean) * 0.3
+    const now = Date.now()
+    if (now - this.setAt < 100) return                                   // ten changes a second
+    this.setAt = now
+    this.sets += 1
+    // the animation runs from 45 degrees one way to 45 the other
+    this.player.seek(Math.min(1, Math.max(0, (this.lean + 45) / 90)))
+    if (this.sets % 20 === 0) this.foot.set(`Lean ${Math.round(this.lean)} deg · ${Math.round(this.sets * 1000 / Math.max(1, now - this.since))} changes/s · click: back`)
+  }
+
+  protected override onError(error: Error): void { note(`Tilt page error: ${reason(error)}`); this.title.set(`Tilt failed: ${reason(error)}`) }
+
+  protected override content(): UI {
+    return Lottie({res: '@tilt.json', autoplay: false, loop: false, fit: 'fit', controller: this.player}).style({width: 400, height: 150})
   }
 }
