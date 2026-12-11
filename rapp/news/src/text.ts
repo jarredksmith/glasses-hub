@@ -111,15 +111,36 @@ function picture(block: string): string {
   return ''
 }
 
+const NOT_STORY = /hide caption|toggle caption|enlarge this image|^copyright|all rights reserved|^listen|^sponsor message|sign up for|^related:|^follow /i
+
+function paragraphs(region: string): string[] {
+  const out: string[] = []
+  const tag = /<p[\s>][\s\S]*?<\/p>/gi
+  for (let found = tag.exec(region); found !== null; found = tag.exec(region)) {
+    const text = plain(found[0])
+    if (NOT_STORY.test(text)) continue
+    if (text.length >= 40 || (text.length >= 15 && /[.!?"']$/.test(text))) out.push(text)
+  }
+  return out
+}
+
+const enough = (found: string[]) => found.length >= 3 && found.join(' ').length >= 500
+
 /** The paragraphs of an article page, or none if the page doesn't look like an article we can read. */
 export function article(html: string): string[] {
   const clean = html.replace(/<(script|style|noscript|figure|figcaption|nav|header|footer|aside|form|button)\b[\s\S]*?<\/\1>/gi, ' ')
-  const region = clean.match(/<div[^>]*class="[^"]*paragraphs-container[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1]
-    ?? clean.match(/<article[\s>][\s\S]*<\/article>/i)?.[0] ?? clean
-  const out: string[] = []
-  for (const each of region.match(/<p[\s>][\s\S]*?<\/p>/gi) ?? []) {
-    const text = plain(each)
-    if (text.length >= 40 || (text.length >= 15 && /[.!?"']$/.test(text))) out.push(text)
+  // the likeliest places first, then anything on the page that reads like a paragraph
+  const places = [
+    clean.match(/<div[^>]*class="[^"]*paragraphs-container[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1],
+    clean.match(/<div[^>]*id="storytext"[^>]*>[\s\S]*/i)?.[0],
+    clean.match(/<article[\s>][\s\S]*<\/article>/i)?.[0],
+    clean.match(/<main[\s>][\s\S]*<\/main>/i)?.[0],
+    clean,
+  ]
+  for (const place of places) {
+    if (!place) continue
+    const found = paragraphs(place)
+    if (enough(found)) return found
   }
-  return out.length >= 3 && out.join(' ').length >= 500 ? out : []
+  return []
 }

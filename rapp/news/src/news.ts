@@ -228,24 +228,39 @@ async function load(at: number, force = false): Promise<void> {
   if (at === source) { draw(); if (mode === 'list') arrive('x', 0) }
 }
 
-/** Where a story's full text can be read, if this app is able to. */
-export function pageFor(link: string): string {
-  const npr = link.match(/^https:\/\/www\.npr\.org\/\d{4}\/\d{2}\/\d{2}\/([a-z0-9-]+)\//i)
-  if (npr) return `https://text.npr.org/${npr[1]}`                      // NPR's plain-text edition of the same story
-  if (/^https:\/\/www\.bbc\.(com|co\.uk)\//i.test(link)) return link.split(/[?#]/)[0]
-  return ''
+/** Where a story's full text can be read, likeliest first; nowhere if this app isn't able to reach it. */
+export function pagesFor(link: string): string[] {
+  const npr = link.match(/^https?:\/\/(?:www\.)?npr\.org\/(?:\d{4}\/\d{2}\/\d{2}\/)?([a-z0-9]+-[a-z0-9-]+|\d{6,})(?:\/|$)/i)
+  if (npr) return [`https://text.npr.org/${npr[1]}`, link.split(/[?#]/)[0].replace(/^http:/, 'https:')]   // NPR's plain-text edition, then the story page
+  if (/^https:\/\/www\.bbc\.(com|co\.uk)\//i.test(link)) return [link.split(/[?#]/)[0]]
+  return []
 }
 
+/** What happened the last time a full story was asked for: shown on the phone, so a failure can be seen. */
+export const fetchReport = state('Full story: none asked for yet')
+
 async function read(story: Story): Promise<void> {
-  const page = pageFor(story.link)
-  if (page === '' || full.has(story.link) || reading) return
+  const pages = pagesFor(story.link)
+  if (full.has(story.link) || reading) return
+  if (pages.length === 0) { fetchReport.set(`Full story: this app can't reach ${story.link.split('/')[2] ?? 'that site'}, so the summary is all there is.`); return }
   reading = true
   draw()
   let found: string[] = []
-  try {
-    const reply = await fetch(page, {headers: HEADERS})
-    if (reply.ok) found = article(await reply.text())
-  } catch { /* the summary stays */ }
+  const tried: string[] = []
+  for (const page of pages) {
+    const where = page.split('/')[2]
+    try {
+      const started = Date.now()
+      const reply = await fetch(page, {headers: HEADERS})
+      const text = reply.ok ? await reply.text() : ''
+      if (reply.ok) found = article(text)
+      tried.push(`${where}: answered ${reply.status}, ${text.length} characters, ${found.length} paragraphs, ${Date.now() - started} ms`)
+    } catch (error) {
+      tried.push(`${where}: failed (${error instanceof Error && error.message ? error.message.slice(0, 90) : String(error).slice(0, 90)})`)
+    }
+    if (found.length > 0) break
+  }
+  fetchReport.set(`Full story for "${story.title.slice(0, 40)}": ${tried.join('; ')}.`)
   full.set(story.link, found)
   reading = false
   if (mode === 'story' && held[source].stories[item] === story && scroll > 0 && found.length > 0) {
