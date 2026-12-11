@@ -1,11 +1,16 @@
 {
   "package": "com.jarredsmith.glasseshub.lab",
-  "version": "0.2.0+2",
+  "version": "0.3.0+3",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",
   "permissions": [
     "microphone",
-    "sensors"
+    "sensors",
+    "camera",
+    "location"
+  ],
+  "networkHosts": [
+    "api.github.com"
   ]
 }

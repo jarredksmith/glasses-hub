@@ -5,13 +5,22 @@ the iO glasses, unlike the iPhone and Android apps, which talk to the glasses ov
 
 ## lab
 
-A test app that finds out what a mini-app can really do on a given phone and pair of glasses. Four buttons
-on the glasses:
+A test app that finds out what a mini-app can really do on a given phone and pair of glasses. The glasses
+show a menu of twelve tests; the crown moves the highlight and a click runs one. Each test is a bare page,
+so the crown reaches the app, and a click goes back to the menu.
 
-- **Keys**: lists each crown turn, press, hold and touch that reaches the app, with its key code.
-- **Motion**: head-motion data from the glasses, with the rate it arrives at.
+- **Keys**: counts each crown turn, click and touch that reaches the app, with its key code (25 seconds).
+- **Motion**: head-motion numbers from the glasses and the rate they arrive at.
+- **Level**: a drawn horizon line that follows the head.
+- **Draw**: canvas drawing: a moving dot at 5 to 60 redraws a second, shapes, an image, measured text.
+- **Video**: a short clip packed in the app.
+- **Camera**: opens the phone's camera and tries to show it live on the glasses.
+- **Photo**: takes a photo on the phone, copies it to the glasses and shows it.
+- **Mic**: raw sound from the glasses' microphone as a level bar.
 - **Speech**: speech to text through the glasses' microphone.
-- **Info**: screen size, motion parts, speech sources and microphones on offer.
+- **Anim**: a Lottie animation.
+- **Net**: a web request and the phone's location.
+- **Info**: what the phone and glasses say they offer.
 
 Everything found is also listed on the phone page, newest first.
 

@@ -1,0 +1,174 @@
+import {Custom, Lottie, State, Video, audioCapture, state, timers, type UI} from 'rapp'
+import {TestScene} from './TestScene'
+import {note, reason} from './lab'
+
+/** Canvas colours carry their opacity in front: fully opaque glasses green. */
+const GREEN = 0xff44ff66
+const RATES = [5, 10, 20, 30, 60]
+
+@State
+class Sketch { x = 40; step = 0; rate = 20; textWidth = 0 }
+
+/**
+ * Drawing straight onto the lens: a dot moved by a timer (turn the crown to ask for more or fewer redraws
+ * a second, and judge by eye how smooth it stays), lines, a box, an image, measured text, and the same
+ * circle in three colour spellings to see which the glasses accept.
+ */
+export class DrawScene extends TestScene {
+  private readonly sketch = state(new Sketch())
+  private timer: ReturnType<typeof timers.setInterval> | undefined
+  private pick = 2
+  private going = 1
+
+  protected override onCreate(): void {
+    this.title.set('Drawing')
+    this.container.registerSceneCleanup(() => this.stop())
+    this.run()
+    note('Draw test opened')
+  }
+
+  private stop(): void {
+    if (this.timer !== undefined) timers.clearInterval(this.timer)
+    this.timer = undefined
+  }
+
+  private run(): void {
+    this.stop()
+    const rate = RATES[this.pick]
+    this.foot.set(`Asking for ${rate} redraws a second · turn: change · click: back`)
+    const perStep = 160 / rate                                          // the dot crosses at the same pace whatever the rate
+    this.timer = timers.setInterval(() => {
+      this.sketch.update(draft => {
+        draft.rate = rate
+        draft.step += 1
+        draft.x += perStep * this.going
+        if (draft.x > 470) { draft.x = 470; this.going = -1 }
+        if (draft.x < 40) { draft.x = 40; this.going = 1 }
+      })
+    }, Math.round(1000 / rate))
+  }
+
+  protected override onTurn(by: number): void {
+    this.pick = Math.min(RATES.length - 1, Math.max(0, this.pick + by))
+    note(`Draw test: asked for ${RATES[this.pick]} redraws a second`)
+    this.run()
+  }
+
+  protected override content(): UI {
+    return (
+      Custom({
+        bind: this.sketch,
+        draw: ({canvas, rect, context}) => {
+          if (!rect) return
+          const x = rect.x, y = rect.y
+          const line = {color: GREEN, style: 'stroke' as const, strokeWidth: 2}
+          canvas.drawRect(line, x + 1, y + 1, rect.width - 2, rect.height - 2, 8)
+          canvas.drawCircle({color: GREEN, style: 'fill'}, x + context.x, y + 30, 10)          // the moving dot
+          canvas.drawLine(line, x + 30, y + 52, x + 480, y + 52)
+          // the same circle three ways: 1 colour with opacity in front, 2 plain colour, 3 plain colour plus alpha
+          canvas.drawCircle({color: 0xff44ff66, style: 'stroke', strokeWidth: 3}, x + 40, y + 84, 14)
+          canvas.drawCircle({color: 0x44ff66, style: 'stroke', strokeWidth: 3}, x + 90, y + 84, 14)
+          canvas.drawCircle({color: 0x44ff66, alpha: 255, style: 'stroke', strokeWidth: 3}, x + 140, y + 84, 14)
+          const words = `Text ${context.step % 100}`
+          const size = canvas.measureText(words, {fontSize: 20})
+          canvas.drawText({color: GREEN, style: 'fill'}, words, x + 180, y + 70, y + 70 + size.baselineY)
+          canvas.drawRect(line, x + 178, y + 68, size.width + 4, size.height + 4)             // should hug the text
+          canvas.drawImage('@logo.png', x + 420, y + 62, 48, 48, {fit: 'fit'})
+          canvas.drawText({color: GREEN, style: 'fill'}, '1    2    3   circles: which show?', x + 34, y + 112, y + 130)
+        },
+      }).style({width: 508, height: 150})
+    )
+  }
+}
+
+/** A short clip packed inside the app: a box crossing the screen. */
+export class VideoScene extends TestScene {
+  protected override onCreate(): void {
+    this.title.set('Video (packed in the app)')
+    this.foot.set('A box should cross the screen · click: back')
+    note('Video test opened: a green box should cross a framed screen')
+  }
+  protected override onError(error: Error): void { note(`Video page error: ${reason(error)}`); this.title.set(`Video failed: ${reason(error)}`) }
+  protected override content(): UI {
+    return Video({source: {uri: '@clip.mp4'}, loop: true, autoplay: true, muted: true, fit: 'fit'}).style({width: 368, height: 150})
+  }
+}
+
+/** A small animation file (Lottie): a square turning. */
+export class AnimScene extends TestScene {
+  protected override onCreate(): void {
+    this.title.set('Animation (Lottie)')
+    this.foot.set('A square should turn · click: back')
+    note('Animation test opened: a square should be turning')
+  }
+  protected override onError(error: Error): void { note(`Animation page error: ${reason(error)}`); this.title.set(`Animation failed: ${reason(error)}`) }
+  protected override content(): UI {
+    return Lottie({res: '@spin.json', autoplay: true, loop: true, fit: 'fit'}).style({width: 150, height: 150})
+  }
+}
+
+@State
+class Meter { level = 0; peak = 0 }
+
+/** The raw sound from the glasses' microphone, drawn as a level bar. */
+export class MicScene extends TestScene {
+  private readonly meter = state(new Meter())
+  private stopData: (() => void) | undefined
+  private frames = 0
+  private drawnAt = 0
+  private peak = 0
+
+  protected override onCreate(): void {
+    this.title.set('Microphone level')
+    this.foot.set('Starting...')
+    this.container.registerSceneCleanup(() => { this.stopData?.(); void audioCapture.stopStream().catch(() => {}) })
+    void this.begin()
+  }
+
+  private async begin(): Promise<void> {
+    try {
+      const sources = await audioCapture.sources()
+      const source = sources.find(each => each.kind === 'glasses') ?? sources[0]
+      if (!source) { this.foot.set('No microphone on offer · click: back'); note('Mic: no sources'); return }
+      note(`Mic: ${sources.map(each => `${each.kind} ${each.channelId}`).join(', ')}; using ${source.kind} ${source.channelId}, ${source.sampleRate} Hz ${source.format}`)
+      this.stopData = audioCapture.onBinaryData(frame => {
+        this.frames += 1
+        const bytes = frame.bytes
+        let sum = 0, count = 0
+        for (let at = 0; at + 1 < bytes.length; at += 2) {             // 16-bit samples, low byte first
+          let sample = bytes[at] | (bytes[at + 1] << 8)
+          if (sample > 32767) sample -= 65536
+          sum += sample * sample; count += 1
+        }
+        const level = count ? Math.min(1, Math.sqrt(sum / count) / 6000) : 0
+        this.peak = Math.max(level, this.peak * 0.97)
+        const now = Date.now()
+        if (now - this.drawnAt < 100) return
+        this.drawnAt = now
+        this.meter.update(draft => { draft.level = level; draft.peak = this.peak })
+        if (this.frames % 20 === 0) this.foot.set(`${this.frames} sound packets · speak or clap · click: back`)
+      })
+      await audioCapture.startStream({sources: [source], mode: 'independent', onSourceLoss: 'stopAll', delivery: 'binary'})
+      this.foot.set('Listening · speak or clap · click: back')
+    } catch (error) {
+      this.foot.set(`Didn't work: ${reason(error)}`)
+      note(`Mic failed: ${reason(error)}`)
+    }
+  }
+
+  protected override content(): UI {
+    return (
+      Custom({
+        bind: this.meter,
+        draw: ({canvas, rect, context}) => {
+          if (!rect) return
+          const left = rect.x + 10, top = rect.y + 55, wide = rect.width - 20
+          canvas.drawRect({color: GREEN, style: 'stroke', strokeWidth: 2}, left, top, wide, 40, 6)
+          canvas.drawRect({color: GREEN, style: 'fill'}, left + 4, top + 4, Math.max(2, (wide - 8) * context.level), 32, 4)
+          const mark = left + 4 + (wide - 8) * context.peak
+          canvas.drawLine({color: GREEN, style: 'stroke', strokeWidth: 3}, mark, top - 8, mark, top + 48)
+        },
+      }).style({width: 508, height: 150})
+    )
+  }
+}

@@ -19,7 +19,7 @@ export class PhoneScene extends UIScene {
       Column({}, [
         Text({str: 'Glasses Hub Lab'}).style({width: this.inner, fontSize: 22, textColor: 0xe6e6e6}),
         Space(6),
-        Text({str: 'Use the four buttons on the glasses. Everything found is listed here, newest first. Screenshot this page and send it to Claude.'})
+        Text({str: 'Pick tests on the glasses: turn the crown to choose, click to run, click again to come back. Everything found is listed here, newest first. Screenshot this page and send it to Claude.'})
           .style({width: this.inner, fontSize: 14, textColor: 0x8fa39b}),
         Space(14),
         Text({str: report}).style({width: this.inner, fontSize: 14, textColor: 0xe6e6e6}),
