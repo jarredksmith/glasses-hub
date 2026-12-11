@@ -26,3 +26,17 @@ Wi-Fi as the computer.
 
 Then in the RayNeo AI App open DevTool, choose "Project live updates", and scan the QR code the command
 shows. `npm run build` makes `build/lab.rpk`, signed for development only.
+
+## reader
+
+A teleprompter. The script is typed or pasted on the phone and shown on the glasses a row to a line, in the
+glasses' green on black, with the line to read at full brightness and the rest dimmed. It follows RayNeo's
+glasses interface guide: 20, 24 or 28 px text, four to six rows, content inside the safe margins, and
+controls that need only the crown's turn and click.
+
+- Paused: the bottom row is a menu (Start or Resume, Top, Hide). Turn to choose, click to pick.
+- Scrolling: a turn moves one line, a click pauses. It stops by itself at the end.
+- Hide leaves nothing lit; a click brings it back. Holding the crown leaves the app (the glasses do that).
+
+Crown key codes on the iO, found with the lab app: click 13, forward 39, back 37. A page with buttons on
+it uses turns to move the highlight and the app never sees them, so the reader page has none.

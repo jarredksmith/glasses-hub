@@ -1,0 +1,10 @@
+{
+  "package": "com.jarredsmith.glasseshub.reader",
+  "version": "0.1.0+1",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": [
+    "clipboard"
+  ]
+}
