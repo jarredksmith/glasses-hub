@@ -1,4 +1,4 @@
-import {Custom, State, sensors, state, type IMUEvent, type IMULease, type UI} from 'rapp'
+import {Custom, Lottie, State, lottieController, sensors, state, type IMUEvent, type IMULease, type UI} from 'rapp'
 import {TestScene} from './TestScene'
 import {note, reason} from './lab'
 
@@ -40,6 +40,55 @@ abstract class MotionScene extends TestScene {
   }
 }
 
+const AXES = ['x', 'y', 'z'] as const
+
+/**
+ * Head angles without assuming how the sensor sits in the frame. The first half second, with the head
+ * held still, says which way is down and counts as level. Which of the other two directions is "lean"
+ * and which way is positive can't be told from that, so the crown steps through the four choices.
+ */
+abstract class AngleScene extends MotionScene {
+  private sum = [0, 0, 0]
+  private seen = 0
+  private rest: number[] | undefined
+  private down = 0
+  private choice = 0
+  protected abstract readonly name: string
+
+  protected angles(event: IMUEvent): {roll: number; pitch: number} | undefined {
+    const a = event.accelerometer
+    if (!a) return undefined
+    const now = [a.x, a.y, a.z]
+    if (!this.rest) {
+      for (let i = 0; i < 3; i++) this.sum[i] += now[i]
+      this.seen += 1
+      if (this.seen < 15) return undefined
+      this.rest = this.sum.map(total => total / this.seen)
+      this.down = [0, 1, 2].reduce((best, i) => Math.abs(this.rest![i]) > Math.abs(this.rest![best]) ? i : best, 0)
+      note(`${this.name}: at rest the pull is ${this.rest.map(v => v.toFixed(1)).join(' ')}, so down is ${this.rest[this.down] < 0 ? '-' : '+'}${AXES[this.down]}`)
+      this.say()
+    }
+    const others = [0, 1, 2].filter(i => i !== this.down)
+    const side = others[this.choice >> 1], fore = others[1 - (this.choice >> 1)]
+    const sign = this.choice & 1 ? -1 : 1
+    const angle = (v: number[], i: number) => Math.atan2(v[i], Math.abs(v[this.down])) * 180 / Math.PI
+    return {roll: sign * (angle(now, side) - angle(this.rest, side)), pitch: angle(now, fore) - angle(this.rest, fore)}
+  }
+
+  private say(): void {
+    const others = [0, 1, 2].filter(i => i !== this.down)
+    const words = `setting ${this.choice + 1} of 4 (lean read from ${this.choice & 1 ? '-' : '+'}${AXES[others[this.choice >> 1]]})`
+    this.foot.set(`${words} · turn: try the next · click: back`)
+    note(`${this.name}: ${words}`)
+  }
+
+  protected override onTurn(by: number): void {
+    if (!this.rest) return
+    this.choice = (this.choice + by + 4) % 4
+    this.say()
+  }
+}
+
 /** The numbers as they arrive. */
 export class MotionNumbersScene extends MotionScene {
   private shownAt = 0
@@ -69,7 +118,8 @@ export class MotionNumbersScene extends MotionScene {
 class Horizon { roll = 0; pitch = 0; draws = 0 }
 
 /** A drawn horizon line that leans and rises with the head: the first thing an instrument would need. */
-export class LevelScene extends MotionScene {
+export class LevelScene extends AngleScene {
+  protected readonly name = 'Level'
   private readonly horizon = state(new Horizon())
   private drawnAt = 0
   private draws = 0
@@ -78,13 +128,13 @@ export class LevelScene extends MotionScene {
 
   protected override onCreate(): void {
     this.title.set('Level (drawn, follows your head)')
-    this.foot.set('Tilt and lean your head · click: back')
+    this.foot.set('Hold your head level and still for a moment...')
     super.onCreate()
   }
 
   protected override onMotion(event: IMUEvent): void {
     this.samples += 1
-    const tilt = MotionScene.tilt(event)
+    const tilt = this.angles(event)
     if (!tilt) return
     this.smoothRoll += (tilt.roll - this.smoothRoll) * 0.3              // a little smoothing so it doesn't jitter
     this.smoothPitch += (tilt.pitch - this.smoothPitch) * 0.3
@@ -93,7 +143,7 @@ export class LevelScene extends MotionScene {
     this.drawnAt = now
     this.draws += 1
     this.horizon.update(draft => { draft.roll = this.smoothRoll; draft.pitch = this.smoothPitch; draft.draws = this.draws })
-    if (this.draws % 20 === 0) this.foot.set(`${this.rate()} samples/s in, ${Math.round(this.draws * 1000 / Math.max(1, now - this.since))} redraws/s asked · click: back`)
+    if (this.draws === 100) note(`Level: ${this.rate()} samples a second in, ${Math.round(this.draws * 1000 / Math.max(1, now - this.since))} redraws a second asked`)
   }
 
   protected override content(): UI {
@@ -114,5 +164,41 @@ export class LevelScene extends MotionScene {
         },
       }).style({width: 508, height: 150})
     )
+  }
+}
+
+/**
+ * A way round canvas drawing where it is unreliable: an animation of a line turning, not played but set
+ * to whichever frame matches the lean of the head. If this follows the head, needles and gauges can be
+ * built the same way.
+ */
+export class TiltScene extends AngleScene {
+  protected readonly name = 'Tilt'
+  private readonly player = lottieController()
+  private lean = 0
+  private setAt = 0
+
+  protected override onCreate(): void {
+    this.title.set('Tilt (animation set by your head)')
+    this.foot.set('Hold your head level and still for a moment...')
+    super.onCreate()
+  }
+
+  protected override onMotion(event: IMUEvent): void {
+    this.samples += 1
+    const tilt = this.angles(event)
+    if (!tilt) return
+    this.lean += (tilt.roll - this.lean) * 0.3
+    const now = Date.now()
+    if (now - this.setAt < 100) return                                   // ten changes a second
+    this.setAt = now
+    // the animation runs from 45 degrees one way to 45 the other
+    this.player.seek(Math.min(1, Math.max(0, (this.lean + 45) / 90)))
+  }
+
+  protected override onError(error: Error): void { note(`Tilt page error: ${reason(error)}`); this.title.set(`Tilt failed: ${reason(error)}`) }
+
+  protected override content(): UI {
+    return Lottie({res: '@tilt.json', autoplay: false, loop: false, fit: 'fit', controller: this.player}).style({width: 400, height: 150})
   }
 }

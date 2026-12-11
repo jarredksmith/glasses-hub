@@ -1,6 +1,6 @@
 {
   "package": "com.jarredsmith.glasseshub.lab",
-  "version": "0.5.0+5",
+  "version": "0.6.0+6",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",
