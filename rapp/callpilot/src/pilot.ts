@@ -38,6 +38,8 @@ export const heard = state('')
 export const insightList = state('Nothing yet.')
 export const recap = state('')
 export const recapNote = state('')
+/** What happened the last time the AI was asked: shown on the phone, so a silent failure can be seen. */
+export const aiReport = state('AI: not asked yet')
 
 let apiKey = ''
 let mic: 'glasses' | 'phone' = 'glasses'
@@ -67,6 +69,8 @@ let waiting: {question: string | null} | undefined
 let lastAsk = 0
 let wordsAtAsk = 0
 let trouble = ''
+/** A short word on the glasses about an ask that produced no insight. */
+let notice = ''
 let pulse: ReturnType<typeof timers.setInterval> | undefined
 const stops: Array<() => void> = []
 
@@ -200,20 +204,28 @@ export function parse(reply: string): {kind: Kind; text: string} | undefined {
   return text === '' ? undefined : {kind, text}
 }
 
-export async function ask(question: string | null): Promise<void> {
+export async function ask(question: string | null, byHand = false): Promise<void> {
   if (apiKey === '') { trouble = 'Add your Anthropic key on the phone page'; drawStatus(); drawCard(); return }
-  if (busy) { waiting = {question}; return }
-  if (lines.length === 0 && segmentText.trim() === '') { trouble = 'Nothing heard yet'; drawStatus(); return }
+  if (busy) { waiting = {question}; if (byHand) { notice = 'Already thinking...'; drawCard() } return }
+  if (lines.length === 0 && segmentText.trim() === '') { notice = running ? 'Nothing has been heard yet. Check the dim line at the bottom shows your words.' : 'Not listening. Start it from the phone page.'; aiReport.set('AI: not asked, because nothing has been heard yet'); drawCard(); return }
   busy = true
+  notice = byHand ? 'Thinking...' : ''
+  if (byHand) drawCard()
+  const began = Date.now()
   lastAsk = Date.now(); wordsAtAsk = words
   drawStatus()
   try {
     const told = insights.slice(-6).map(each => `- ${each.text}`).join('\n')
     const background = notes.get().trim()
     const user = `${background ? `Background I've given you:\n${background}\n\n` : ''}The last few minutes of the conversation:\n${transcript(450)}\n\n${told ? `Already told me:\n${told}\n\n` : ''}${
-      question ? `Someone just asked: "${question}". If that was put to me, help me answer it; otherwise give me the most useful thing now.` : 'Give me the most useful thing right now.'}`
-    const found = parse(await call(SYSTEM, user, 120))
+      question ? `Someone just asked: "${question}". If that was put to me, help me answer it; otherwise give me the most useful thing now.`
+        : byHand ? 'I am asking you for help right now, so do not reply with a dash: give me your best answer, question, point or flag from what has been said, however little there is.'
+        : 'Give me the most useful thing right now.'}`
+    const raw = await call(SYSTEM, user, 120)
+    const found = parse(raw)
     trouble = ''
+    notice = found ? '' : byHand ? 'Nothing to add yet. Try again after more has been said.' : ''
+    aiReport.set(`AI (${MODELS[model].name.toLowerCase()}, ${byHand ? 'asked by hand' : question ? 'heard a question' : 'by itself'}): answered in ${Date.now() - began} ms with "${raw.slice(0, 140)}"${found ? '' : ' - which means nothing to add'}`)
     if (found) {
       insights.push({...found, at: Date.now(), for: question ?? ''})
       if (insights.length > 200) insights.shift()
@@ -222,6 +234,8 @@ export async function ask(question: string | null): Promise<void> {
     }
   } catch (error) {
     trouble = `AI: ${reason(error)}`
+    notice = ''
+    aiReport.set(`AI: failed after ${Date.now() - began} ms - ${reason(error)}`)
   }
   busy = false
   drawStatus(); drawCard()
@@ -256,9 +270,11 @@ function pagesOf(insight: Insight): string[][] {
 }
 
 function drawCard(): void {
-  const insight = insights[viewing]
+  const insight = notice === '' ? insights[viewing] : undefined
   let icon = 'mic', title = '', body: string[] = []
-  if (insight) {
+  if (notice !== '') {
+    title = 'CALLPILOT'; body = wrap(notice, BODY.width * 0.94 / BODY.font)
+  } else if (insight) {
     const pages = pagesOf(insight)
     page = Math.min(page, pages.length - 1)
     icon = insight.kind
@@ -301,14 +317,16 @@ function tick(): void {
     if (auto && !busy && apiKey !== '' && now - lastAsk > 40000 && words - wordsAtAsk >= 30) void ask(null)
     drawStatus()
   }
+  if (notice !== '' && !busy && now - lastAsk > 8000) { notice = ''; drawCard() }
   // an insight that has been up a while goes quiet, so it isn't a distraction
   if (insights[viewing] && now - shownAt > 60000 && glow.get() === 1) glow.set(0.45)
 }
 
 /** A key from the crown: turn to page through this insight and back through earlier ones; click to ask now. */
 export function key(code: number, repeat: boolean): void {
-  if (code === KEY.click) { if (!repeat) { shownAt = Date.now(); set(glow, 1); void ask(null) } return }
+  if (code === KEY.click) { if (!repeat) { shownAt = Date.now(); set(glow, 1); void ask(null, true) } return }
   if (code !== KEY.forward && code !== KEY.back) return
+  if (notice !== '') { notice = ''; drawCard(); return }
   const insight = insights[viewing]
   if (!insight) return
   shownAt = Date.now()

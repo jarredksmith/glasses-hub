@@ -1,5 +1,5 @@
 import {Button, Column, Scroll, Space, Text, TextField, UIScene, state, type Size, type UI} from 'rapp'
-import {autoLabel, copy, forgetKey, heard, insightList, keyDraft, keyLabel, listenLabel, makeRecap, micLabel, modelLabel, newCall, notes, recap, recapNote,
+import {aiReport, autoLabel, copy, forgetKey, heard, insightList, keyDraft, keyLabel, listenLabel, makeRecap, micLabel, modelLabel, newCall, notes, recap, recapNote,
   saveKey, status, toggleAuto, toggleListening, toggleMic, toggleModel, ask} from './pilot'
 
 const colors = {text: 0xe6e6e6, muted: 0x8fa39b}
@@ -34,7 +34,9 @@ export class PhoneScene extends UIScene {
         Space(8),
         this.button(listenLabel, 'primary', () => toggleListening()),
         Space(8),
-        this.button('Ask for an insight now', 'secondary', () => { void ask(null) }),
+        this.button('Ask for an insight now', 'secondary', () => { void ask(null, true) }),
+        Space(8),
+        this.shown(aiReport, 13),
         Space(16),
         this.label('Background for this call (who is on it, what you want from it). Optional.'),
         Space(6),
