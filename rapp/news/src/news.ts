@@ -84,6 +84,8 @@ const on: boolean[] = SOURCES.map((_, at) => at === 0 || at === 4 || at === 6)
 const held: Array<{stories: Story[]; at: number; error: string; busy: boolean}> = SOURCES.map(() => ({stories: [], at: 0, error: '', busy: false}))
 /** Full articles already fetched, by link. An empty list means the page couldn't be read. */
 const full = new Map<string, string[]>()
+/** Why a story's full text couldn't be had, by link: shown under the summary so it can be read off the glasses. */
+const why = new Map<string, string>()
 let reading = false
 let pictures = true
 let source = 0
@@ -148,6 +150,8 @@ function bodyOf(story: Story): {lines: string[]; words: number; whole: boolean} 
   const paragraphs = full.get(story.link)
   const whole = !!paragraphs && paragraphs.length > 0
   const parts = whole ? paragraphs! : [story.summary || 'This story has no summary in the feed.']
+  const reason = why.get(story.link)
+  if (!whole && reason) parts.push(`[Full story not loaded. ${reason}]`)
   const width = (AREA.width - 14) * 0.94 / bodyFont.get()
   const lines: string[] = []
   for (const part of parts) { if (lines.length > 0) lines.push(''); lines.push(...wrap(part, width)) }
@@ -242,7 +246,7 @@ export const fetchReport = state('Full story: none asked for yet')
 async function read(story: Story): Promise<void> {
   const pages = pagesFor(story.link)
   if (full.has(story.link) || reading) return
-  if (pages.length === 0) { fetchReport.set(`Full story: this app can't reach ${story.link.split('/')[2] ?? 'that site'}, so the summary is all there is.`); return }
+  if (pages.length === 0) { why.set(story.link, `No address this app can reach. Link: ${story.link}`); draw(); fetchReport.set(`Full story: this app can't reach ${story.link.split('/')[2] ?? 'that site'}, so the summary is all there is.`); return }
   reading = true
   draw()
   let found: string[] = []
@@ -261,6 +265,7 @@ async function read(story: Story): Promise<void> {
     if (found.length > 0) break
   }
   fetchReport.set(`Full story for "${story.title.slice(0, 40)}": ${tried.join('; ')}.`)
+  if (found.length === 0) why.set(story.link, `${tried.join('; ')}. Link: ${story.link}`)
   full.set(story.link, found)
   reading = false
   if (mode === 'story' && held[source].stories[item] === story && scroll > 0 && found.length > 0) {
