@@ -73,3 +73,15 @@ your place. Grooves are rows of `x` and `-` in `src/drums.ts`.
 
 Found with the lab app: canvas opacity must be 0 to 1 (255 crashes the glasses), so dim colours here carry
 their opacity inside the colour value.
+
+## callpilot
+
+Listens to a call or meeting (glasses or phone microphone) and shows one short, useful thing at a time:
+an answer, a question to ask, a point to make, or something to watch. A framed picture on the left says
+which kind; the words are on the right; a dim line along the bottom shows what is being heard. A question
+that is heard asks the AI straight away; otherwise it offers something after enough new talk, or when the
+crown is clicked. Turning the crown pages through an insight and back through earlier ones.
+
+The phone page holds the user's own Anthropic API key (typed there by them, kept in the mini-app's
+storage), background notes for the call, the microphone and model choice, the insights and transcript so
+far, and a recap that can be copied out. Calls go straight from the phone to api.anthropic.com.

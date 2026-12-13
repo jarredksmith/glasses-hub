@@ -1,0 +1,18 @@
+{
+  "package": "com.jarredsmith.glasseshub.callpilot",
+  "version": "0.1.0+1",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": [
+    "microphone",
+    "clipboard"
+  ],
+  "networkHosts": [
+    "api.anthropic.com"
+  ],
+  "scenes": {
+    "glasses": "always",
+    "phone": "always"
+  }
+}
